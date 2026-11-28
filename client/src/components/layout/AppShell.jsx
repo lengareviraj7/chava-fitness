@@ -122,17 +122,19 @@ export function AppShell({ children }) {
         {/* Top: Logo & Brand Header */}
         <div className="h-20 px-4 lg:px-6 flex items-center justify-between shrink-0 relative z-10 border-b border-white/[0.04]">
           <div className="flex items-center gap-3">
-            {/* Neon Dumbbell Mark SVG */}
-            <div className="w-10 h-10 rounded-2xl bg-[#B6F23B]/10 border border-[#B6F23B]/30 flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(182,242,59,0.25)]">
-              <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#B6F23B] fill-current" strokeWidth="0">
-                <path d="M6 5h2v14H6zm10 0h2v14h-2zm-5 6h4v2h-4zM3 8h2v8H3zm16 0h2v8h-2z" />
-              </svg>
+            {/* Chhava Fitness & Nutrition Center Visapur Official Logo */}
+            <div className="w-11 h-11 rounded-full p-0.5 bg-gradient-to-tr from-[#B6F23B]/40 to-white/20 border border-[#B6F23B]/50 flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(182,242,59,0.3)] overflow-hidden">
+              <img
+                src="/chava-logo.jpg"
+                alt="CHHAVA Fitness & Nutrition Center Visapur"
+                className="w-full h-full object-cover rounded-full"
+              />
             </div>
             {/* Two-line shop branding (Hidden on 76px tablet icon rail) */}
             <div className="hidden lg:block leading-tight">
-              <span className="block text-base font-black tracking-tight text-white uppercase">Chava</span>
-              <span className="block text-[11px] font-bold tracking-wider text-[#9BA79A] uppercase -mt-0.5">
-                Fitness Club
+              <span className="block text-base font-black tracking-tight text-white uppercase">Chhava</span>
+              <span className="block text-[10px] font-extrabold tracking-wider text-[#B6F23B] uppercase -mt-0.5">
+                Fitness & Nutrition · Visapur
               </span>
             </div>
           </div>

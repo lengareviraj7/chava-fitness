@@ -34,11 +34,18 @@ export function LoginPage() {
       <div className="relative w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/15 border border-primary/30 mb-4">
-            <span className="text-2xl">💪</span>
+          <div className="inline-flex items-center justify-center w-24 h-24 rounded-full p-1 bg-gradient-to-tr from-[#B6F23B]/40 to-white/20 border-2 border-[#B6F23B]/60 mb-3 shadow-[0_0_25px_rgba(182,242,59,0.35)] overflow-hidden">
+            <img
+              src="/chava-logo.jpg"
+              alt="CHHAVA Fitness & Nutrition Center Visapur"
+              className="w-full h-full object-cover rounded-full"
+            />
           </div>
-          <h1 className="text-2xl font-extrabold text-text tracking-tight">CHAVA FITNESS</h1>
-          <p className="text-muted text-sm mt-1">ERP — Staff & Owner Portal</p>
+          <h1 className="text-2xl font-black text-text tracking-tight uppercase">CHHAVA FITNESS</h1>
+          <p className="text-primary text-xs font-bold uppercase tracking-wider mt-0.5">
+            Fitness & Nutrition Center · Visapur
+          </p>
+          <p className="text-muted text-xs mt-1">ERP Staff & Owner Portal</p>
         </div>
 
         <form

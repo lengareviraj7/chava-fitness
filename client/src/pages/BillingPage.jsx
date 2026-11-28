@@ -66,9 +66,9 @@ export function generateBillWhatsAppMessage(bill) {
     )
     .join('\n');
 
-  let msg = `*Greetings from Chava Fitness Club, Visapur!* 🙏\n\n`;
+  let msg = `*Greetings from Chhava Fitness & Nutrition Center, Visapur!* 🙏\n\n`;
   msg += `Dear *${customerName}*,\n`;
-  msg += `Thank you for your purchase from Chava Fitness Club!\n\n`;
+  msg += `Thank you for your purchase from Chhava Fitness & Nutrition Center!\n\n`;
   msg += `📄 *Bill No:* ${bill.billNo}\n`;
   msg += `📅 *Date:* ${new Date(bill.createdAt || Date.now()).toLocaleDateString('en-IN')}\n\n`;
   if (itemLines) {
@@ -1162,7 +1162,13 @@ export function BillingPage() {
           <>
             <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
               <div className="bg-bg-elevated border border-border rounded-2xl w-full max-w-lg p-6 space-y-4 text-center max-h-[92dvh] overflow-y-auto">
-                <CheckCircle className="w-12 h-12 text-primary mx-auto" />
+                <div className="w-16 h-16 rounded-full p-0.5 bg-gradient-to-tr from-[#B6F23B]/40 to-white/20 border border-[#B6F23B]/50 mx-auto shadow-[0_0_15px_rgba(182,242,59,0.3)] overflow-hidden">
+                  <img
+                    src="/chava-logo.jpg"
+                    alt="CHHAVA Fitness & Nutrition Center Visapur"
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                </div>
                 <h3 className="text-xl font-black text-white">Sale Completed!</h3>
                 <p className="font-mono text-sm font-bold text-primary">{completedBill.billNo}</p>
 
@@ -1258,8 +1264,14 @@ export function BillingPage() {
             {/* Printable 80mm Receipt */}
             <div className="hidden print:block print:fixed print:inset-0 print:bg-white print:text-black print:p-6 print:z-[99999]">
               <div className="max-w-[80mm] mx-auto text-xs font-mono space-y-2">
-                <div className="text-center pb-2 border-b border-black">
-                  <h2 className="text-base font-bold">CHAVA FITNESS CLUB</h2>
+                <div className="text-center pb-2 border-b border-black flex flex-col items-center">
+                  <img
+                    src="/chava-logo.jpg"
+                    alt="Logo"
+                    className="w-14 h-14 rounded-full mx-auto mb-1 object-cover"
+                  />
+                  <h2 className="text-sm font-black tracking-tight uppercase">CHHAVA FITNESS & NUTRITION CENTER</h2>
+                  <p className="text-[10px] font-bold uppercase">VISAPUR</p>
                   <p>Tax Invoice</p>
                   <p>Bill: {completedBill.billNo}</p>
                 </div>
