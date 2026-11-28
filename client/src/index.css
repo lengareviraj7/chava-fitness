@@ -91,9 +91,42 @@
   ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.18); }
 
   * { border-color: rgba(255,255,255,0.08); }
+
+  /* Normal Smooth Interactive Transitions */
+  button, a {
+    transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+                background-color 0.16s ease,
+                border-color 0.16s ease,
+                box-shadow 0.16s ease,
+                color 0.16s ease;
+  }
+  button:active:not(:disabled), a:active {
+    transform: scale(0.98);
+  }
 }
 
 @layer utilities {
+  .animate-page-enter {
+    animation: page-enter 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-scale-in {
+    animation: scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-slide-down {
+    animation: slide-down 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .card-hover {
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 0.2s ease,
+                box-shadow 0.22s ease;
+  }
+  .card-hover:hover {
+    transform: translateY(-2px);
+  }
+
   .glass-card {
     background: rgba(255,255,255,0.04);
     backdrop-filter: blur(12px);

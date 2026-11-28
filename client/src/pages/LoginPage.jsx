@@ -31,7 +31,7 @@ export function LoginPage() {
         <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full bg-primary/10 blur-[120px]" />
       </div>
 
-      <div className="relative w-full max-w-sm">
+      <div className="relative w-full max-w-sm animate-scale-in">
         {/* Logo */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-24 h-24 rounded-full p-1 bg-gradient-to-tr from-[#B6F23B]/40 to-white/20 border-2 border-[#B6F23B]/60 mb-3 shadow-[0_0_25px_rgba(182,242,59,0.35)] overflow-hidden">

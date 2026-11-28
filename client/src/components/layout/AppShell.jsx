@@ -314,8 +314,11 @@ export function AppShell({ children }) {
           onCountUpdate={setNotificationCount}
         />
 
-        {/* Main Content Area */}
-        <div className="flex-1 px-4 sm:px-8 py-4 sm:py-6 max-w-7xl w-full mx-auto space-y-6">
+        {/* Main Content Area with Smooth Page Enter Animation */}
+        <div
+          key={location.pathname}
+          className="flex-1 px-4 sm:px-8 py-4 sm:py-6 max-w-7xl w-full mx-auto space-y-6 animate-page-enter"
+        >
           {children}
         </div>
       </main>
