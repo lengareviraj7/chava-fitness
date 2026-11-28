@@ -648,7 +648,10 @@ export const purchaseService = {
         // Update variant's purchasePrice to latest unit cost & sync stock count
         await Product.updateOne(
           { _id: line.productId, 'variants._id': line.variantId },
-          { $set: { 'variants.$.purchasePrice': line.unitCostPaise } },
+          {
+            $set: { 'variants.$.purchasePrice': line.unitCostPaise },
+            $inc: { 'variants.$.stock': line.qty },
+          },
           session ? { session } : {}
         );
       }
@@ -795,5 +798,135 @@ export const purchaseService = {
     await purchase.save();
 
     return purchase;
+  },
+
+  /**
+   * Return items from a purchase invoice back to the supplier
+   */
+  async returnPurchaseItems(id, { items = [], reason = 'other', settlementMode = 'deduct_due', note = '' }, userId) {
+    if (!items || items.length === 0) {
+      throw new Error('Please select at least one item quantity to return');
+    }
+
+    const purchase = await Purchase.findById(id);
+    if (!purchase) throw new Error('Purchase invoice not found');
+    if (purchase.status === 'voided') throw new Error('Cannot return items from a voided purchase');
+    if (purchase.status === 'returned') throw new Error('All items from this purchase are already returned');
+
+    let totalRefundPaise = 0;
+    const returnItemsRecord = [];
+
+    for (const reqItem of items) {
+      const returnQty = Number(reqItem.qty);
+      if (!returnQty || returnQty <= 0) continue;
+
+      const line = purchase.items.id(reqItem.lineId) || purchase.items.find((i) => i._id.toString() === reqItem.lineId.toString());
+      if (!line) {
+        throw new Error(`Line item not found on purchase`);
+      }
+
+      const alreadyReturned = line.returnedQty || 0;
+      const maxCanReturn = line.qty - alreadyReturned;
+      if (returnQty > maxCanReturn) {
+        throw new Error(`Cannot return ${returnQty} of ${line.nameSnapshot}. Maximum returnable is ${maxCanReturn}`);
+      }
+
+      const batch = await StockBatch.findById(line.batchId);
+      if (!batch) {
+        throw new Error(`Physical batch not found for ${line.nameSnapshot}`);
+      }
+
+      if (batch.qtyLeft < returnQty) {
+        throw new Error(
+          `Insufficient stock in batch ${batch.batchNo} to return (Only ${batch.qtyLeft} available, requested to return ${returnQty})`
+        );
+      }
+
+      // Deduct from physical batch
+      batch.qtyLeft -= returnQty;
+      await batch.save();
+
+      // Deduct from Product variant stock
+      const product = await Product.findById(line.productId);
+      if (product) {
+        const variant = product.variants.id(line.variantId);
+        if (variant) {
+          variant.stock = Math.max(0, (variant.stock || 0) - returnQty);
+          await product.save();
+        }
+      }
+
+      // Log StockMovement
+      await StockMovement.create({
+        productId: line.productId,
+        variantId: line.variantId,
+        batchId: batch._id,
+        qty: -returnQty,
+        type: 'purchase_return',
+        reason: 'return',
+        refType: 'purchase_return',
+        refId: purchase._id,
+        balanceAfter: batch.qtyLeft,
+        createdBy: userId,
+      });
+
+      // Calculate refunded item value (unitTotalWithGst * returnQty)
+      const unitTotalWithGst = Math.round(line.lineTotalPaise / line.qty);
+      const lineRefundPaise = unitTotalWithGst * returnQty;
+      totalRefundPaise += lineRefundPaise;
+
+      line.returnedQty = alreadyReturned + returnQty;
+
+      returnItemsRecord.push({
+        lineId: line._id,
+        productId: line.productId,
+        variantId: line.variantId,
+        batchId: batch._id,
+        nameSnapshot: line.nameSnapshot,
+        qty: returnQty,
+        unitCostPaise: line.unitCostPaise,
+        lineTotalPaise: lineRefundPaise,
+      });
+    }
+
+    if (returnItemsRecord.length === 0) {
+      throw new Error('No valid items to return');
+    }
+
+    // Financial adjustment: If deduct_due, reduce duePaise
+    if (settlementMode === 'deduct_due') {
+      purchase.duePaise = Math.max(0, purchase.duePaise - totalRefundPaise);
+      if (purchase.duePaise === 0) {
+        purchase.paymentStatus = 'paid';
+      }
+    }
+
+    // Check if fully returned
+    const allFullyReturned = purchase.items.every((it) => (it.returnedQty || 0) >= it.qty);
+    purchase.status = allFullyReturned ? 'returned' : 'partially_returned';
+
+    const returnCounter = (purchase.returns?.length || 0) + 1;
+    const returnNo = `PR/${purchase.purchaseNo}/${returnCounter}`;
+
+    purchase.returns = purchase.returns || [];
+    purchase.returns.push({
+      returnNo,
+      returnReason: reason,
+      settlementMode,
+      refundAmountPaise: totalRefundPaise,
+      items: returnItemsRecord,
+      returnedAt: new Date(),
+      createdBy: userId,
+    });
+
+    await purchase.save();
+
+    return {
+      purchase,
+      returnNo,
+      totalRefundPaise,
+      returnedLinesCount: returnItemsRecord.length,
+      returnedItemsCount: returnItemsRecord.reduce((sum, r) => sum + r.qty, 0),
+    };
   },
 };

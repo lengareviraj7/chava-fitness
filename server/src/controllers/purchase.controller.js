@@ -38,4 +38,14 @@ export const purchaseController = {
       next(err);
     }
   },
+
+  async returnItems(req, res, next) {
+    try {
+      const result = await purchaseService.returnPurchaseItems(req.params.id, req.body, req.user._id);
+      return sendSuccess(res, result, 'Stock returned to supplier successfully');
+    } catch (err) {
+      if (!err.statusCode) err.statusCode = 400;
+      next(err);
+    }
+  },
 };

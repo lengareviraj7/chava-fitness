@@ -12,6 +12,7 @@ export const purchasesApi = {
   get: (id) => api.get(`/purchases/${id}`),
   create: (data) => api.post('/purchases', data),
   void: (id, reason) => api.post(`/purchases/${id}/void`, { reason }),
+  returnItems: (id, data) => api.post(`/purchases/${id}/return`, data),
 };
 
 export const suppliersApi = {

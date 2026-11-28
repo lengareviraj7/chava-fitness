@@ -63,6 +63,11 @@ const purchaseItemSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    returnedQty: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   { _id: true }
 );
@@ -120,10 +125,45 @@ const purchaseSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['active', 'voided'],
+      enum: ['active', 'voided', 'returned', 'partially_returned'],
       default: 'active',
       index: true,
     },
+    returns: [
+      {
+        returnNo: String,
+        returnReason: String,
+        settlementMode: {
+          type: String,
+          enum: ['deduct_due', 'cash_refund', 'bank_refund', 'credit_note'],
+          default: 'deduct_due',
+        },
+        refundAmountPaise: {
+          type: Number,
+          default: 0,
+        },
+        items: [
+          {
+            lineId: mongoose.Schema.Types.ObjectId,
+            productId: mongoose.Schema.Types.ObjectId,
+            variantId: mongoose.Schema.Types.ObjectId,
+            batchId: mongoose.Schema.Types.ObjectId,
+            nameSnapshot: String,
+            qty: Number,
+            unitCostPaise: Number,
+            lineTotalPaise: Number,
+          },
+        ],
+        returnedAt: {
+          type: Date,
+          default: Date.now,
+        },
+        createdBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+        },
+      },
+    ],
     voidReason: {
       type: String,
       default: null,

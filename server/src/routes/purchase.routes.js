@@ -10,3 +10,4 @@ purchaseRouter.get('/', purchaseController.list);
 purchaseRouter.get('/:id', purchaseController.getById);
 purchaseRouter.post('/', purchaseController.create);
 purchaseRouter.post('/:id/void', purchaseController.voidPurchase);
+purchaseRouter.post('/:id/return', purchaseController.returnItems);

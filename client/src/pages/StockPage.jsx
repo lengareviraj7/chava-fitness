@@ -36,6 +36,7 @@ import { formatINR, paiseToRupees, rupeesToPaise } from '../utils/money.js';
 import { MonthYearPicker } from '../components/stock/MonthYearPicker.jsx';
 import { NewProductInlinePanel } from '../components/stock/NewProductInlinePanel.jsx';
 import { NewVariantInlinePanel } from '../components/stock/NewVariantInlinePanel.jsx';
+import { PurchaseReturnModal } from '../components/stock/PurchaseReturnModal.jsx';
 
 export function StockPage() {
   const { user } = useAuth();
@@ -71,6 +72,7 @@ export function StockPage() {
   const [loadingPurchases, setLoadingPurchases] = useState(false);
   const [showNewPurchase, setShowNewPurchase] = useState(false);
   const [selectedPurchase, setSelectedPurchase] = useState(null);
+  const [returnPurchase, setReturnPurchase] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
@@ -877,21 +879,43 @@ export function StockPage() {
                             className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                               p.status === 'voided'
                                 ? 'bg-red-500/10 text-red-400'
+                                : p.status === 'returned'
+                                ? 'bg-purple-500/10 text-purple-400'
+                                : p.status === 'partially_returned'
+                                ? 'bg-amber-500/10 text-amber-300'
                                 : p.paymentStatus === 'paid'
                                 ? 'bg-primary/10 text-primary'
                                 : 'bg-amber-500/10 text-amber-400'
                             }`}
                           >
-                            {p.status === 'voided' ? 'Voided' : p.paymentStatus}
+                            {p.status === 'voided'
+                              ? 'Voided'
+                              : p.status === 'returned'
+                              ? 'Returned'
+                              : p.status === 'partially_returned'
+                              ? 'Partially Returned'
+                              : p.paymentStatus}
                           </span>
                         </td>
                         <td className="p-4 text-center">
-                          <button
-                            onClick={() => setSelectedPurchase(p)}
-                            className="p-1.5 rounded-lg hover:bg-surface text-muted hover:text-text"
-                          >
-                            <FileText className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => setSelectedPurchase(p)}
+                              title="View Inward Details"
+                              className="p-1.5 rounded-lg hover:bg-surface text-muted hover:text-text transition-colors"
+                            >
+                              <FileText className="w-4 h-4" />
+                            </button>
+                            {p.status !== 'voided' && p.status !== 'returned' && isOwner && (
+                              <button
+                                onClick={() => setReturnPurchase(p)}
+                                title="Return Stock to Supplier"
+                                className="p-1.5 rounded-lg hover:bg-amber-500/20 text-amber-400 hover:text-amber-300 transition-colors"
+                              >
+                                <RotateCcw className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -959,6 +983,9 @@ export function StockPage() {
                     <p className="font-bold text-text">{it.nameSnapshot}</p>
                     <p className="text-muted">
                       {it.flavour} ({it.size}) • Batch: {it.batchNo}
+                      {it.returnedQty > 0 && (
+                        <span className="text-amber-400 ml-1.5 font-medium">(Returned: {it.returnedQty})</span>
+                      )}
                     </p>
                   </div>
                   <div className="text-right font-mono">
@@ -1034,9 +1061,39 @@ export function StockPage() {
                 </button>
               </form>
             )}
+
+            {selectedPurchase.status !== 'voided' && selectedPurchase.status !== 'returned' && isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = selectedPurchase;
+                  setSelectedPurchase(null);
+                  setReturnPurchase(p);
+                }}
+                className="w-full py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500/25 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Return Stock to Supplier
+              </button>
+            )}
           </div>
         </div>,
         document.body
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: RETURN PURCHASE / STOCK RETURN TO SUPPLIER */}
+      {/* ========================================================================= */}
+      {returnPurchase && (
+        <PurchaseReturnModal
+          purchase={returnPurchase}
+          onClose={() => setReturnPurchase(null)}
+          onSuccess={() => {
+            setReturnPurchase(null);
+            loadPurchases();
+            loadStock();
+            loadSuppliers();
+          }}
+        />
       )}
 
       {/* ========================================================================= */}
