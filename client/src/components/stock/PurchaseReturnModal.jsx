@@ -1,16 +1,14 @@
 import React, { useState } from 'react';
-import { X, RotateCcw, AlertTriangle, CheckCircle2, ArrowRight } from 'lucide-react';
+import { X, RotateCcw, AlertTriangle, CheckCircle2, Minus, Plus } from 'lucide-react';
 import { formatINR } from '../../utils/money.js';
 import { purchasesApi } from '../../api/stock.js';
 
 export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
-  // Track quantities per item
+  // Track quantities per item (default to 0 so user chooses exact return qty)
   const [returnQtys, setReturnQtys] = useState(() => {
     const init = {};
     for (const item of purchase.items || []) {
-      const alreadyReturned = item.returnedQty || 0;
-      const maxReturn = Math.max(0, item.qty - alreadyReturned);
-      init[item._id] = maxReturn; // Default to full purchased/remaining quantity
+      init[item._id] = 0;
     }
     return init;
   });
@@ -24,21 +22,37 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
 
-  // Calculate return total
+  // Calculate dynamic return totals
   let estimatedTotalPaise = 0;
+  let totalReturnQty = 0;
+  let totalMaxReturnQty = 0;
   const itemsToReturn = [];
 
   for (const item of purchase.items || []) {
-    const qty = Number(returnQtys[item._id]) || 0;
+    const maxReturn = Math.max(0, item.qty - (item.returnedQty || 0));
+    totalMaxReturnQty += maxReturn;
+    const rawVal = returnQtys[item._id];
+    const qty = Math.max(0, Math.min(maxReturn, Number(rawVal) || 0));
     if (qty > 0) {
       const unitTotalWithGst = Math.round(item.lineTotalPaise / item.qty);
       const linePaise = unitTotalWithGst * qty;
       estimatedTotalPaise += linePaise;
+      totalReturnQty += qty;
       itemsToReturn.push({
         lineId: item._id,
         qty,
       });
     }
+  }
+
+  function setItemQty(itemId, maxReturn, nextVal) {
+    if (nextVal === '') {
+      setReturnQtys((prev) => ({ ...prev, [itemId]: '' }));
+      return;
+    }
+    const parsed = parseInt(nextVal, 10);
+    const clamped = isNaN(parsed) ? 0 : Math.max(0, Math.min(maxReturn, parsed));
+    setReturnQtys((prev) => ({ ...prev, [itemId]: clamped }));
   }
 
   function handleSelectAll() {
@@ -112,7 +126,7 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
 
         {/* Success View */}
         {result ? (
-          <div className="p-6 text-center space-y-4">
+          <div className="p-6 text-center space-y-4 overflow-y-auto">
             <div className="w-12 h-12 rounded-full bg-[#22C55E]/20 text-[#22C55E] flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
             </div>
@@ -131,8 +145,8 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#9BA79A]">Items Returned:</span>
-                <span className="text-white">{result.returnedItemsCount} item(s)</span>
+                <span className="text-[#9BA79A]">Quantity Returned:</span>
+                <span className="text-white font-bold">{result.returnedItemsCount} unit(s)</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#9BA79A]">Settlement Mode:</span>
@@ -145,6 +159,27 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
                 </span>
               </div>
             </div>
+
+            {result.purchase?.returns?.length > 0 && (() => {
+              const latestReturn = result.purchase.returns[result.purchase.returns.length - 1];
+              return latestReturn?.items?.length > 0 ? (
+                <div className="bg-white/[0.02] border border-white/10 rounded-xl p-3 text-left text-xs space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA79A]">
+                    Returned Items Breakdown
+                  </p>
+                  {latestReturn.items.map((rit, idx) => (
+                    <div key={rit.lineId || idx} className="flex justify-between items-center text-white">
+                      <span className="truncate pr-2">
+                        {rit.nameSnapshot} <span className="text-[#B6F23B] font-mono font-bold">× {rit.qty}</span>
+                      </span>
+                      <span className="font-mono text-[#9BA79A] shrink-0">
+                        {formatINR(rit.lineTotalPaise)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null;
+            })()}
 
             <button
               onClick={onSuccess}
@@ -160,7 +195,7 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-xs font-semibold text-[#9BA79A] uppercase tracking-wider">
-                  Select Items to Return
+                  Select Quantity to Return
                 </label>
                 <div className="flex items-center gap-2">
                   <button
@@ -168,7 +203,7 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
                     onClick={handleSelectAll}
                     className="text-[11px] text-[#B6F23B] hover:underline font-semibold"
                   >
-                    Select All
+                    Select All ({totalMaxReturnQty})
                   </button>
                   <span className="text-[#9BA79A]/40 text-xs">•</span>
                   <button
@@ -184,13 +219,19 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
               <div className="space-y-2">
                 {purchase.items?.map((item) => {
                   const maxReturn = Math.max(0, item.qty - (item.returnedQty || 0));
-                  const currentVal = returnQtys[item._id] ?? 0;
+                  const rawVal = returnQtys[item._id];
+                  const numericVal = Math.max(0, Math.min(maxReturn, Number(rawVal) || 0));
+                  const remainingAfter = maxReturn - numericVal;
                   const unitTotalWithGst = Math.round(item.lineTotalPaise / item.qty);
 
                   return (
                     <div
                       key={item._id}
-                      className="bg-white/[0.03] border border-white/10 rounded-xl p-3 space-y-2"
+                      className={`border rounded-xl p-3 space-y-2 transition-colors ${
+                        numericVal > 0
+                          ? 'bg-[#F59E0B]/[0.05] border-[#F59E0B]/30'
+                          : 'bg-white/[0.03] border-white/10'
+                      }`}
                     >
                       <div className="flex justify-between items-start">
                         <div>
@@ -199,40 +240,79 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
                             {item.flavour} ({item.size}) • Batch: <span className="font-mono text-white/80">{item.batchNo}</span>
                           </p>
                           <p className="text-[11px] text-[#9BA79A] mt-0.5">
-                            Purchased: {item.qty} · Returned: {item.returnedQty || 0} · Max returnable: <span className="text-[#B6F23B] font-bold">{maxReturn}</span>
+                            Purchased: {item.qty} · Already Returned: {item.returnedQty || 0} · Available: <span className="text-[#B6F23B] font-bold">{maxReturn}</span>
                           </p>
                         </div>
                         <div className="text-right">
                           <span className="font-mono font-bold text-white text-xs block">
                             {formatINR(unitTotalWithGst)} / unit
                           </span>
+                          {maxReturn > 0 && (
+                            <span className="text-[11px] text-[#9BA79A] block mt-0.5">
+                              {numericVal > 0 ? (
+                                <span className="text-[#F59E0B] font-semibold">
+                                  Returning {numericVal} · {remainingAfter} left
+                                </span>
+                              ) : (
+                                '0 selected'
+                              )}
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-white/5">
-                        <span className="text-xs text-[#9BA79A]">Return Qty:</span>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min="0"
-                            max={maxReturn}
-                            value={currentVal}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const parsed = raw === '' ? 0 : parseInt(raw, 10);
-                              const val = isNaN(parsed) ? 0 : Math.max(0, Math.min(maxReturn, parsed));
-                              setReturnQtys((prev) => ({
-                                ...prev,
-                                [item._id]: val,
-                              }));
-                            }}
-                            className="w-20 bg-[#050805] border border-white/20 rounded-lg px-2.5 py-1 text-center font-bold text-sm text-white focus:outline-none focus:border-[#B6F23B]"
-                          />
-                          <span className="text-xs text-[#9BA79A] font-mono">
-                            = {formatINR(unitTotalWithGst * currentVal)}
-                          </span>
+                      {maxReturn === 0 ? (
+                        <div className="pt-2 border-t border-white/5 text-[11px] text-[#9BA79A]">
+                          All purchased units from this line have already been returned.
                         </div>
-                      </div>
+                      ) : (
+                        <div className="flex items-center justify-between pt-2 border-t border-white/5 gap-2">
+                          <span className="text-xs text-[#9BA79A]">Return Qty:</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setItemQty(item._id, maxReturn, String(numericVal - 1))}
+                              disabled={numericVal <= 0}
+                              aria-label={`Decrease return quantity for ${item.nameSnapshot}`}
+                              className="w-8 h-8 rounded-lg bg-[#050805] border border-white/15 flex items-center justify-center text-white hover:border-[#B6F23B] disabled:opacity-40"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <input
+                              type="number"
+                              min="0"
+                              max={maxReturn}
+                              value={rawVal === '' ? '' : numericVal}
+                              onChange={(e) => setItemQty(item._id, maxReturn, e.target.value)}
+                              onBlur={() => {
+                                if (rawVal === '') setItemQty(item._id, maxReturn, '0');
+                              }}
+                              className="w-16 h-8 bg-[#050805] border border-white/20 rounded-lg px-2 text-center font-bold text-sm text-white focus:outline-none focus:border-[#B6F23B]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setItemQty(item._id, maxReturn, String(numericVal + 1))}
+                              disabled={numericVal >= maxReturn}
+                              aria-label={`Increase return quantity for ${item.nameSnapshot}`}
+                              className="w-8 h-8 rounded-lg bg-[#050805] border border-white/15 flex items-center justify-center text-white hover:border-[#B6F23B] disabled:opacity-40"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            {numericVal < maxReturn && (
+                              <button
+                                type="button"
+                                onClick={() => setItemQty(item._id, maxReturn, String(maxReturn))}
+                                className="px-2 h-8 rounded-lg bg-white/5 border border-white/10 text-[11px] font-semibold text-[#B6F23B] hover:border-[#B6F23B]/50"
+                              >
+                                Max ({maxReturn})
+                              </button>
+                            )}
+                            <span className="text-xs text-[#9BA79A] font-mono min-w-[82px] text-right">
+                              = {formatINR(unitTotalWithGst * numericVal)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -291,18 +371,21 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
             </div>
 
             {/* Total summary */}
-            <div className="bg-[#050805] border border-white/10 rounded-xl p-3 flex justify-between items-center">
+            <div className="bg-[#050805] border border-white/10 rounded-xl p-3 flex justify-between items-center gap-3">
               <div>
                 <span className="text-xs text-[#9BA79A] uppercase font-semibold block">
-                  Total Value to Return
+                  Going to Return: <span className="text-[#F59E0B] font-mono">{totalReturnQty} / {totalMaxReturnQty} unit(s)</span>
                 </span>
                 <span className="text-[11px] text-[#9BA79A]">
                   Physical stock will be deducted immediately
                 </span>
               </div>
-              <span className="text-base font-black text-[#B6F23B] font-mono">
-                {formatINR(estimatedTotalPaise)}
-              </span>
+              <div className="text-right">
+                <span className="text-[10px] text-[#9BA79A] uppercase block">Total Value</span>
+                <span className="text-base font-black text-[#B6F23B] font-mono">
+                  {formatINR(estimatedTotalPaise)}
+                </span>
+              </div>
             </div>
 
             {error && (
@@ -323,10 +406,14 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
               </button>
               <button
                 type="submit"
-                disabled={loading || itemsToReturn.length === 0}
+                disabled={loading || totalReturnQty === 0}
                 className="flex-1 py-2.5 rounded-xl bg-[#F59E0B] text-black text-sm font-extrabold hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
               >
-                {loading ? 'Processing...' : 'Confirm Stock Return'}
+                {loading
+                  ? 'Processing...'
+                  : totalReturnQty > 0
+                  ? `Confirm Stock Return (${totalReturnQty})`
+                  : 'Confirm Stock Return'}
               </button>
             </div>
           </form>

@@ -12,3 +12,4 @@ reportRouter.get('/stock-valuation', reportController.getStockValuation);
 reportRouter.get('/profit-loss', reportController.getProfitLoss);
 reportRouter.get('/dues-aging', reportController.getDuesAging);
 reportRouter.get('/fast-slow-moving', reportController.getFastSlowMoving);
+reportRouter.get('/export-excel', reportController.exportAllExcel);

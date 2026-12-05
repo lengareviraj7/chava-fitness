@@ -16,6 +16,9 @@ export function parseDateRange({ from, to, preset = 'this_month' }) {
   if (from && to) {
     start = new Date(`${from}T00:00:00.000+05:30`);
     end = new Date(`${to}T23:59:59.999+05:30`);
+  } else if (preset === 'all_time') {
+    start = new Date(0);
+    end = new Date();
   } else if (preset === 'today') {
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
     start = new Date(`${todayStr}T00:00:00.000+05:30`);
@@ -44,7 +47,7 @@ export const reportingService = {
 
     const bills = await Bill.find({
       createdAt: { $gte: start, $lte: end },
-      status: { $ne: 'void' },
+      status: { $nin: ['void', 'voided'] },
     });
 
     const creditNotes = await CreditNote.find({
@@ -140,7 +143,7 @@ export const reportingService = {
 
     const bills = await Bill.find({
       createdAt: { $gte: start, $lte: end },
-      status: { $ne: 'void' },
+      status: { $nin: ['void', 'voided'] },
     });
 
     const creditNotes = await CreditNote.find({
@@ -311,7 +314,7 @@ export const reportingService = {
 
     const bills = await Bill.find({
       createdAt: { $gte: start, $lte: end },
-      status: { $ne: 'void' },
+      status: { $nin: ['void', 'voided'] },
     });
 
     const creditNotes = await CreditNote.find({
@@ -392,7 +395,7 @@ export const reportingService = {
       const oldestBill = await Bill.findOne({
         customerId: c._id,
         duePaise: { $gt: 0 },
-        status: { $ne: 'void' },
+        status: { $nin: ['void', 'voided'] },
       }).sort({ createdAt: 1 });
 
       const days = oldestBill
@@ -435,7 +438,7 @@ export const reportingService = {
 
     // Aggregate sales by variant in trailing 30 days
     const salesAgg = await Bill.aggregate([
-      { $match: { createdAt: { $gte: thirtyDaysAgo }, status: { $ne: 'void' } } },
+      { $match: { createdAt: { $gte: thirtyDaysAgo }, status: { $nin: ['void', 'voided'] } } },
       { $unwind: '$items' },
       {
         $group: {

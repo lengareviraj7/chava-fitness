@@ -20,7 +20,7 @@ export const supplierService = {
 
     // Aggregate pending dues and total purchased for each supplier
     const dues = await Purchase.aggregate([
-      { $match: { status: 'active' } },
+      { $match: { status: { $ne: 'voided' } } },
       {
         $group: {
           _id: '$supplierId',
@@ -61,7 +61,7 @@ export const supplierService = {
     const supplier = await Supplier.findById(id);
     if (!supplier) throw new Error('Supplier not found');
 
-    const purchases = await Purchase.find({ supplierId: id, status: 'active' }).sort({ invoiceDate: -1 });
+    const purchases = await Purchase.find({ supplierId: id, status: { $ne: 'voided' } }).sort({ invoiceDate: -1 });
     const payments = await SupplierPayment.find({ supplierId: id }).sort({ paidAt: -1 });
 
     const totalPurchasedPaise = purchases.reduce((sum, p) => sum + p.totalPaise, 0);
@@ -88,7 +88,7 @@ export const supplierService = {
 
     // If specific purchase is targeted
     if (purchaseId) {
-      const purchase = await Purchase.findOne({ _id: purchaseId, supplierId, status: 'active' });
+      const purchase = await Purchase.findOne({ _id: purchaseId, supplierId, status: { $ne: 'voided' } });
       if (!purchase) throw new Error('Active purchase invoice not found');
       if (amountPaise > purchase.duePaise) {
         throw new Error(`Payment cannot exceed pending due of ${purchase.duePaise} paise`);
@@ -114,7 +114,7 @@ export const supplierService = {
     // Otherwise, FIFO allocation across unpaid/partial purchases
     const unpaidPurchases = await Purchase.find({
       supplierId,
-      status: 'active',
+      status: { $ne: 'voided' },
       duePaise: { $gt: 0 },
     }).sort({ invoiceDate: 1 });
 

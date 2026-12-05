@@ -7,4 +7,10 @@ export const reportsApi = {
   getProfitLoss: (params = {}) => api.get('/reports/profit-loss', { params }),
   getDuesAging: () => api.get('/reports/dues-aging'),
   getFastSlowMoving: () => api.get('/reports/fast-slow-moving'),
+  exportAllExcel: (params = {}) =>
+    api.get('/reports/export-excel', {
+      params,
+      responseType: 'blob',
+      timeout: 60000,
+    }),
 };

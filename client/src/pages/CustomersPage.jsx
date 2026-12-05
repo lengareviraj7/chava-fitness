@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { customersApi } from '../api/customers.js';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../utils/money.js';
+import { ExportAllExcelButton } from '../components/ui/ExportAllExcelButton.jsx';
 
 // ---- Customer Form Modal ----
 function CustomerFormModal({ customer, onSave, onClose }) {
@@ -513,15 +514,18 @@ export function CustomersPage() {
             Manage customer accounts, credit dues, and automated refill reminders
           </p>
         </div>
-        <button
-          onClick={() => {
-            setEditCustomer(null);
-            setShowAddModal(true);
-          }}
-          className="flex items-center gap-2 bg-primary text-primary-ink font-bold px-4 py-2.5 rounded-xl text-sm hover:brightness-110 active:scale-95 transition-all self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" /> Add Customer
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <ExportAllExcelButton label="Export All Excel" variant="secondary" />
+          <button
+            onClick={() => {
+              setEditCustomer(null);
+              setShowAddModal(true);
+            }}
+            className="flex items-center gap-2 bg-primary text-primary-ink font-bold px-4 py-2.5 rounded-xl text-sm hover:brightness-110 active:scale-95 transition-all"
+          >
+            <Plus className="w-4 h-4" /> Add Customer
+          </button>
+        </div>
       </div>
 
       {/* Navigation Tabs */}

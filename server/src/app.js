@@ -24,13 +24,30 @@ import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
+// Trust Vercel / reverse-proxy headers (required for express-rate-limit)
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(helmet());
 
-// CORS — allow client origin with credentials
+// CORS — allow configured client origins and Vercel deployment URLs with credentials
+const allowedOrigins = new Set(
+  [
+    ...(env.CLIENT_URL ? env.CLIENT_URL.split(',').map((s) => s.trim()) : []),
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+    process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : null,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null,
+  ].filter(Boolean)
+);
+
 app.use(
   cors({
-    origin: env.CLIENT_URL,
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );

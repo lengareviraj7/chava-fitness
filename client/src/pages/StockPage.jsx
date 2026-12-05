@@ -37,6 +37,7 @@ import { MonthYearPicker } from '../components/stock/MonthYearPicker.jsx';
 import { NewProductInlinePanel } from '../components/stock/NewProductInlinePanel.jsx';
 import { NewVariantInlinePanel } from '../components/stock/NewVariantInlinePanel.jsx';
 import { PurchaseReturnModal } from '../components/stock/PurchaseReturnModal.jsx';
+import { ExportAllExcelButton } from '../components/ui/ExportAllExcelButton.jsx';
 
 export function StockPage() {
   const { user } = useAuth();
@@ -379,8 +380,10 @@ export function StockPage() {
           </p>
         </div>
 
-        {/* Tab Switcher */}
-        <div className="flex items-center bg-surface border border-border p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <ExportAllExcelButton label="Export All Excel" variant="secondary" />
+          {/* Tab Switcher */}
+          <div className="flex items-center bg-surface border border-border p-1 rounded-xl">
           <button
             onClick={() => setActiveTab('stock')}
             className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
@@ -415,6 +418,7 @@ export function StockPage() {
               </button>
             </>
           )}
+          </div>
         </div>
       </div>
 

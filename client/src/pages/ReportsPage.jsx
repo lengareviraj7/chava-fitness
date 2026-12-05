@@ -18,6 +18,7 @@ import {
 import { reportsApi } from '../api/reports.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { formatINR } from '../utils/money.js';
+import { ExportAllExcelButton } from '../components/ui/ExportAllExcelButton.jsx';
 
 export function ReportsPage() {
   const { user } = useAuth();
@@ -83,29 +84,33 @@ export function ReportsPage() {
           </p>
         </div>
 
-        {/* Date Preset Selector (only for period-based reports) */}
-        {['sales', 'gstr1', 'pnl'].includes(activeTab) && (
-          <div className="flex items-center gap-1 bg-surface border border-border p-1 rounded-xl self-start sm:self-auto">
-            {[
-              { id: 'today', label: 'Today' },
-              { id: 'last_7_days', label: '7 Days' },
-              { id: 'this_month', label: 'This Month' },
-              { id: 'this_year', label: 'This Year' },
-            ].map((p) => (
-              <button
-                key={p.id}
-                onClick={() => setPreset(p.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  preset === p.id
-                    ? 'bg-primary text-primary-ink font-bold shadow-sm'
-                    : 'text-muted hover:text-text'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {/* Date Preset Selector (only for period-based reports) */}
+          {['sales', 'gstr1', 'pnl'].includes(activeTab) && (
+            <div className="flex items-center gap-1 bg-surface border border-border p-1 rounded-xl">
+              {[
+                { id: 'today', label: 'Today' },
+                { id: 'last_7_days', label: '7 Days' },
+                { id: 'this_month', label: 'This Month' },
+                { id: 'this_year', label: 'This Year' },
+              ].map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => setPreset(p.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    preset === p.id
+                      ? 'bg-primary text-primary-ink font-bold shadow-sm'
+                      : 'text-muted hover:text-text'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <ExportAllExcelButton label="Download All Excel (.xlsx)" variant="primary" />
+        </div>
       </div>
 
       {/* Navigation Tabs */}

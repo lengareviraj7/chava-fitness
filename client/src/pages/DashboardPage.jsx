@@ -17,6 +17,8 @@ import { formatINR } from '../utils/money.js';
 import api from '../api/axios.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { DashboardBackdrop } from '../components/dashboard/DashboardBackdrop.jsx';
+import { SalesOverviewChart } from '../components/dashboard/SalesOverviewChart.jsx';
+import { ExportAllExcelButton } from '../components/ui/ExportAllExcelButton.jsx';
 
 export const DashboardPage = () => {
   const navigate = useNavigate();
@@ -28,17 +30,35 @@ export const DashboardPage = () => {
   const [chartPeriod, setChartPeriod] = useState('week'); // 'week' | 'month' | 'year'
 
   useEffect(() => {
+    let active = true;
+
     async function fetchSummary() {
       try {
         const res = await api.get('/dashboard/summary');
-        setData(res.data.data);
+        if (active) setData(res.data.data);
       } catch (e) {
         console.error('Failed to load dashboard:', e);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
+
     fetchSummary();
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchSummary();
+      }
+    }, 15000);
+
+    const onFocus = () => fetchSummary();
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const todaySales = data?.todaySalesPaise ?? 0;
@@ -47,9 +67,16 @@ export const DashboardPage = () => {
   const lowStock = data?.lowStockCount ?? 0;
   const pendingDues = data?.pendingDuesPaise ?? 0;
   const customersWithDues = data?.customersWithDuesCount ?? 0;
-  const expiringSoonCount = data?.expiringSoonCount ?? 2;
+  const expiringSoonCount = data?.expiringSoonCount ?? 0;
   const recentBills = data?.recentBills || [];
-  const topProducts = data?.topSellingProducts || [];
+  const topProducts = data?.topProducts || data?.topSellingProducts || [];
+  const activeSeries = data?.salesSeries?.[chartPeriod] || [];
+  const activeRevenuePaise =
+    chartPeriod === 'year'
+      ? (data?.yearSalesPaise ?? 0)
+      : chartPeriod === 'month'
+      ? (data?.monthSalesPaise ?? 0)
+      : (data?.weekSalesPaise ?? 0);
 
   return (
     <div className="relative space-y-6">
@@ -57,7 +84,7 @@ export const DashboardPage = () => {
       <DashboardBackdrop />
 
       {/* Welcome Header */}
-      <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
             Welcome Back!
@@ -66,6 +93,11 @@ export const DashboardPage = () => {
             Your shop is running great today.
           </p>
         </div>
+        <ExportAllExcelButton
+          label="Download All Excel"
+          variant="secondary"
+          className="self-start sm:self-auto bg-[#0B110C]/80 backdrop-blur-md border-white/10"
+        />
       </div>
 
       {/* ROW 1: 3 Glass KPI Cards (Left Half Spanning ~54%, Right Half Shows Art) */}
@@ -143,13 +175,16 @@ export const DashboardPage = () => {
       <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left (8 Cols): Sales Overview Chart Card */}
         <div className="lg:col-span-8 bg-[#0B110C]/80 backdrop-blur-md border border-white/[0.08] rounded-3xl p-5 sm:p-6 shadow-glass flex flex-col justify-between">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <div>
               <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
                 Sales Overview
               </h2>
               <p className="text-xs text-[#9BA79A] mt-0.5">
-                Total Revenue: <span className="text-[#B6F23B] font-bold">{formatINR(data?.monthSalesPaise || todaySales * 24)}</span>
+                Total Revenue:{' '}
+                <span className="text-[#B6F23B] font-bold">
+                  {formatINR(activeRevenuePaise)}
+                </span>
               </p>
             </div>
 
@@ -175,50 +210,8 @@ export const DashboardPage = () => {
             </div>
           </div>
 
-          {/* Smooth SVG Sales Curve / Area Chart */}
-          <div className="w-full h-44 sm:h-52 relative mt-2">
-            <svg viewBox="0 0 500 160" preserveAspectRatio="none" className="w-full h-full">
-              <defs>
-                <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#B6F23B" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#B6F23B" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
-              {/* Subtle Grid Lines */}
-              <line x1="0" y1="40" x2="500" y2="40" stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
-              <line x1="0" y1="80" x2="500" y2="80" stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
-              <line x1="0" y1="120" x2="500" y2="120" stroke="rgba(255,255,255,0.04)" strokeDasharray="4 4" />
-
-              {/* Area Fill */}
-              <path
-                d="M 0 130 C 50 120, 90 90, 140 85 C 190 80, 230 110, 280 65 C 330 20, 380 50, 430 35 C 470 22, 490 28, 500 30 L 500 160 L 0 160 Z"
-                fill="url(#salesGradient)"
-              />
-              {/* Main Glowing Curve */}
-              <path
-                d="M 0 130 C 50 120, 90 90, 140 85 C 190 80, 230 110, 280 65 C 330 20, 380 50, 430 35 C 470 22, 490 28, 500 30"
-                fill="none"
-                stroke="#B6F23B"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-              />
-
-              {/* Active Point Markers */}
-              <circle cx="280" cy="65" r="4.5" fill="#B6F23B" stroke="#050805" strokeWidth="2.5" />
-              <circle cx="430" cy="35" r="4.5" fill="#B6F23B" stroke="#050805" strokeWidth="2.5" />
-            </svg>
-
-            {/* X-Axis Day Labels */}
-            <div className="flex justify-between text-[10px] font-semibold text-[#9BA79A] mt-2 px-1">
-              <span>Mon</span>
-              <span>Tue</span>
-              <span>Wed</span>
-              <span>Thu</span>
-              <span>Fri</span>
-              <span>Sat</span>
-              <span>Sun</span>
-            </div>
-          </div>
+          {/* Dynamic Smooth SVG Sales Curve / Area Chart */}
+          <SalesOverviewChart series={activeSeries} period={chartPeriod} />
         </div>
 
         {/* Right (4 Cols): Column of 3 Alert Cards (Overlaps bottom of art) */}
@@ -312,7 +305,7 @@ export const DashboardPage = () => {
                         #{idx + 1}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{item._id || 'Whey Isolate'}</p>
+                        <p className="text-xs font-bold text-white truncate">{item.name || item._id || 'Whey Isolate'}</p>
                         <p className="text-[10px] text-[#9BA79A]">{item.salesCount} units sold</p>
                       </div>
                     </div>
