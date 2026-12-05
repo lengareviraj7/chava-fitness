@@ -11,7 +11,7 @@ import { CustomerLedger } from '../../models/CustomerLedger.js';
 import { User } from '../../models/User.js';
 import { AuditLog } from '../../models/AuditLog.js';
 import { nextSeq, getFinancialYear } from '../../models/Counter.js';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 
 export const returnService = {
   /**

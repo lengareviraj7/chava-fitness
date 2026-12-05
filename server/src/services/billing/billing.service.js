@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { calculateQuote } from './calculator.js';
 import { Bill } from '../../models/Bill.js';
 import { Payment } from '../../models/Payment.js';

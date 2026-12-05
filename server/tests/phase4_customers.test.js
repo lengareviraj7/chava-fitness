@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 
 import { User } from '../src/models/User.js';
 import { Customer } from '../src/models/Customer.js';
