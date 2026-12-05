@@ -94,7 +94,7 @@ export function AppShell({ children }) {
     .toUpperCase();
 
   return (
-    <div className="flex h-screen max-h-screen overflow-hidden bg-[#050805] text-[#F4F7F1] antialiased">
+    <div className="flex h-dvh max-h-dvh overflow-hidden bg-[#050805] text-[#F4F7F1] antialiased">
       {/* Mobile Drawer Overlay */}
       {drawerOpen && (
         <div
@@ -112,8 +112,8 @@ export function AppShell({ children }) {
           // 768px - 1023px: 76px icon rail
           // 1024px - 1279px: 232px
           // 1280px+: 262px
-          'md:static md:translate-x-0 md:w-[76px] lg:w-[232px] xl:w-[262px]',
-          drawerOpen ? 'translate-x-0 w-64' : '-translate-x-full md:translate-x-0'
+          'md:static md:translate-x-0 md:w-[76px] lg:w-[232px] xl:w-[262px] transition-transform duration-200 md:transition-none',
+          drawerOpen ? 'translate-x-0 w-72' : '-translate-x-full md:translate-x-0 pointer-events-none md:pointer-events-auto'
         )}
       >
         {/* Soft static green swoosh glow at sidebar bottom */}
@@ -130,8 +130,8 @@ export function AppShell({ children }) {
                 className="w-full h-full object-cover rounded-full"
               />
             </div>
-            {/* Two-line shop branding (Hidden on 76px tablet icon rail) */}
-            <div className="hidden lg:block leading-tight">
+            {/* Two-line shop branding (Hidden only on 76px tablet icon rail, visible on mobile drawer & desktop) */}
+            <div className="md:hidden lg:block leading-tight">
               <span className="block text-base font-black tracking-tight text-white uppercase">Chhava</span>
               <span className="block text-[10px] font-extrabold tracking-wider text-[#B6F23B] uppercase -mt-0.5">
                 Fitness & Nutrition · Visapur
@@ -140,7 +140,8 @@ export function AppShell({ children }) {
           </div>
           <button
             onClick={() => setDrawerOpen(false)}
-            className="md:hidden text-[#9BA79A] hover:text-white p-1"
+            aria-label="Close navigation menu"
+            className="md:hidden text-[#9BA79A] hover:text-white p-1.5 rounded-lg hover:bg-white/5"
           >
             <X className="w-5 h-5" />
           </button>
@@ -163,7 +164,7 @@ export function AppShell({ children }) {
               }
             >
               <Icon className="w-5 h-5 shrink-0 transition-none" />
-              <span className="hidden lg:inline-block truncate transition-none">{name}</span>
+              <span className="md:hidden lg:inline-block truncate transition-none">{name}</span>
             </NavLink>
           ))}
         </nav>
@@ -179,7 +180,7 @@ export function AppShell({ children }) {
                 <div className="w-9 h-9 rounded-xl bg-[#B6F23B]/15 border border-[#B6F23B]/30 flex items-center justify-center text-[#B6F23B] font-extrabold text-xs shrink-0">
                   {userInitials}
                 </div>
-                <div className="hidden lg:block text-left min-w-0">
+                <div className="md:hidden lg:block text-left min-w-0">
                   <p className="text-xs font-bold text-white truncate leading-tight">
                     {user?.name || 'Chava Owner'}
                   </p>
@@ -188,7 +189,7 @@ export function AppShell({ children }) {
                   </span>
                 </div>
               </div>
-              <ChevronDown className="hidden lg:block w-4 h-4 text-[#9BA79A] shrink-0" />
+              <ChevronDown className="md:hidden lg:block w-4 h-4 text-[#9BA79A] shrink-0" />
             </button>
 
             {/* Dropdown Popup */}
@@ -245,7 +246,7 @@ export function AppShell({ children }) {
         id="app-main-scroller"
         ref={mainRef}
         onScroll={handleScroll}
-        className="flex-1 h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable] relative flex flex-col min-w-0"
+        className="flex-1 h-full overflow-y-auto overflow-x-hidden overscroll-contain md:[scrollbar-gutter:stable] relative flex flex-col min-w-0"
       >
         {/* Sticky Top Bar (Transparent by default, blurred dark when scrolled >= 8px) */}
         <header
@@ -256,18 +257,38 @@ export function AppShell({ children }) {
               : 'bg-transparent border-b border-transparent'
           )}
         >
-          {/* Mobile Menu Toggle */}
-          <div className="flex items-center gap-3">
+          {/* Mobile Menu Toggle & Brand Pill */}
+          <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setDrawerOpen(true)}
-              className="md:hidden p-2 rounded-xl border border-white/10 text-[#9BA79A] hover:text-white"
+              aria-label="Open navigation menu"
+              className="md:hidden p-2 rounded-xl border border-white/10 bg-white/[0.03] text-[#F4F7F1] hover:text-white shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
+            <div className="flex md:hidden items-center gap-2 min-w-0 pr-2">
+              <img
+                src="/chava-logo.jpg"
+                alt="Chhava"
+                className="w-7 h-7 rounded-full object-cover border border-[#B6F23B]/40 shrink-0"
+              />
+              <span className="hidden min-[390px]:inline text-xs font-extrabold tracking-tight text-white uppercase truncate">
+                Chhava
+              </span>
+            </div>
           </div>
 
           {/* Center / Right: Search pill, Notifications, Date pill */}
-          <div className="flex items-center gap-3 ml-auto">
+          <div className="flex items-center gap-2 sm:gap-3 ml-auto shrink-0">
+            {/* Mobile Search Icon Button */}
+            <button
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search"
+              className="sm:hidden p-2 rounded-full bg-white/[0.04] border border-white/[0.08] hover:border-white/20 text-[#9BA79A] hover:text-white transition-all cursor-pointer"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
             {/* Search Pill with Cmd/Ctrl + K Hint */}
             <div
               onClick={() => setSearchOpen(true)}
@@ -283,7 +304,7 @@ export function AppShell({ children }) {
             {/* Notification Bell with Badge */}
             <button
               onClick={() => setNotificationOpen(true)}
-              className="relative p-2.5 rounded-full bg-white/[0.04] border border-white/[0.08] hover:border-white/20 text-[#9BA79A] hover:text-white transition-all cursor-pointer"
+              className="relative p-2 sm:p-2.5 rounded-full bg-white/[0.04] border border-white/[0.08] hover:border-white/20 text-[#9BA79A] hover:text-white transition-all cursor-pointer"
               title="Notifications"
             >
               <Bell className="w-4 h-4" />
@@ -297,8 +318,8 @@ export function AppShell({ children }) {
             </button>
 
             {/* Localized Date Pill */}
-            <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-semibold text-[#F4F7F1]">
-              <Calendar className="w-3.5 h-3.5 text-[#B6F23B]" />
+            <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] sm:text-xs font-semibold text-[#F4F7F1] whitespace-nowrap">
+              <Calendar className="w-3.5 h-3.5 text-[#B6F23B] shrink-0" />
               <span>{todayFormatted}</span>
             </div>
           </div>

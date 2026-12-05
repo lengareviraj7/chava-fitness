@@ -380,13 +380,13 @@ export function StockPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           <ExportAllExcelButton label="Export All Excel" variant="secondary" />
           {/* Tab Switcher */}
-          <div className="flex items-center bg-surface border border-border p-1 rounded-xl">
+          <div className="flex items-center bg-surface border border-border p-1 rounded-xl w-full sm:w-auto overflow-x-auto">
           <button
             onClick={() => setActiveTab('stock')}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+            className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
               activeTab === 'stock'
                 ? 'bg-primary text-primary-ink shadow-sm'
                 : 'text-muted hover:text-text'
@@ -398,7 +398,7 @@ export function StockPage() {
             <>
               <button
                 onClick={() => setActiveTab('purchases')}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
                   activeTab === 'purchases'
                     ? 'bg-primary text-primary-ink shadow-sm'
                     : 'text-muted hover:text-text'
@@ -408,7 +408,7 @@ export function StockPage() {
               </button>
               <button
                 onClick={() => setActiveTab('suppliers')}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                className={`flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
                   activeTab === 'suppliers'
                     ? 'bg-primary text-primary-ink shadow-sm'
                     : 'text-muted hover:text-text'
