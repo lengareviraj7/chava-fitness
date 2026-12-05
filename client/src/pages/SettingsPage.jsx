@@ -306,7 +306,7 @@ function AccountSecurityTab() {
               onChange={(e) => setPhone(e.target.value)}
               required
               minLength={10}
-              placeholder="9876543210"
+              placeholder="9730989502"
               className="w-full bg-bg border border-border rounded-xl px-4 py-2.5 min-h-[44px] text-sm text-text focus:outline-none focus:border-primary font-mono"
             />
           </div>

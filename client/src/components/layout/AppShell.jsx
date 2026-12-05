@@ -197,7 +197,7 @@ export function AppShell({ children }) {
               <div className="absolute bottom-full left-0 mb-2 w-56 bg-[#0B110C] border border-white/10 rounded-2xl p-2 shadow-2xl backdrop-blur-xl z-50">
                 <div className="px-3 py-2 border-b border-white/5 mb-1.5">
                   <p className="text-xs font-bold text-white">{user?.name || 'Chava Owner'}</p>
-                  <p className="text-[10px] text-[#9BA79A]">{user?.phone || '9876543210'}</p>
+                  <p className="text-[10px] text-[#9BA79A]">{user?.phone || '9730989502'}</p>
                 </div>
 
                 {/* Language Switcher */}

@@ -4,6 +4,7 @@ import { Customer } from '../../models/Customer.js';
 import { CustomerLedger } from '../../models/CustomerLedger.js';
 import { Bill } from '../../models/Bill.js';
 import { Payment } from '../../models/Payment.js';
+import { Settings } from '../../models/Settings.js';
 import { nextSeq, getFinancialYear } from '../../models/Counter.js';
 import { formatINR } from '../../utils/money.js';
 
@@ -94,10 +95,14 @@ export const dueService = {
       duePaise: { $gt: 0 },
     };
 
-    const bills = await Bill.find(query)
-      .populate('customerId')
-      .sort({ dueDate: 1, createdAt: 1 })
-      .lean();
+    const [bills, shopSettings] = await Promise.all([
+      Bill.find(query)
+        .populate('customerId')
+        .sort({ dueDate: 1, createdAt: 1 })
+        .lean(),
+      Settings.findOne().lean(),
+    ]);
+    const shopPhone = shopSettings?.phone || '9730989502';
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -152,13 +157,13 @@ export const dueService = {
 
       let reminderMessage = '';
       if (stage === 'due_in_3_days') {
-        reminderMessage = `Friendly reminder from Chava Fitness Club, Visapur! 🙏\nDear ${customerName},\nYour remaining udhari balance of ${remainingFormatted} for Bill #${bill.billNo} is due in 3 days on ${dueDateFormatted}.\nKindly arrange the payment.\nThank you!`;
+        reminderMessage = `Friendly reminder from Chava Fitness Club, Visapur! 🙏\nDear ${customerName},\nYour remaining udhari balance of ${remainingFormatted} for Bill #${bill.billNo} is due in 3 days on ${dueDateFormatted}.\nKindly arrange the payment.\n📞 Contact: +91 ${shopPhone}\nThank you!`;
       } else if (stage === 'due_today') {
-        reminderMessage = `Greetings from Chava Fitness Club, Visapur! 🙏\nDear ${customerName},\nToday (${dueDateFormatted}) is the promised due date for your remaining balance of ${remainingFormatted} (Bill #${bill.billNo}).\nKindly pay today via Cash/UPI.\nThank you!`;
+        reminderMessage = `Greetings from Chava Fitness Club, Visapur! 🙏\nDear ${customerName},\nToday (${dueDateFormatted}) is the promised due date for your remaining balance of ${remainingFormatted} (Bill #${bill.billNo}).\nKindly pay today via Cash/UPI.\n📞 Contact: +91 ${shopPhone}\nThank you!`;
       } else if (stage === 'overdue') {
-        reminderMessage = `Important reminder from Chava Fitness Club, Visapur! ⚠️\nDear ${customerName},\nYour udhari balance of ${remainingFormatted} for Bill #${bill.billNo} was due on ${dueDateFormatted} and is now overdue by ${Math.abs(daysRemaining)} days.\nKindly clear your balance today.\nThank you!`;
+        reminderMessage = `Important reminder from Chava Fitness Club, Visapur! ⚠️\nDear ${customerName},\nYour udhari balance of ${remainingFormatted} for Bill #${bill.billNo} was due on ${dueDateFormatted} and is now overdue by ${Math.abs(daysRemaining)} days.\nKindly clear your balance today.\n📞 Contact: +91 ${shopPhone}\nThank you!`;
       } else {
-        reminderMessage = `Greetings from Chava Fitness Club, Visapur! 🙏\nDear ${customerName},\nThis is a reminder regarding your remaining balance of ${remainingFormatted} for Bill #${bill.billNo} (Promised Date: ${dueDateFormatted}).\nThank you!`;
+        reminderMessage = `Greetings from Chava Fitness Club, Visapur! 🙏\nDear ${customerName},\nThis is a reminder regarding your remaining balance of ${remainingFormatted} for Bill #${bill.billNo} (Promised Date: ${dueDateFormatted}).\n📞 Contact: +91 ${shopPhone}\nThank you!`;
       }
 
       return {

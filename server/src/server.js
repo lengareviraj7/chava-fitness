@@ -13,7 +13,7 @@ connectDB().then(async () => {
       console.log('🌱 Database is empty, creating default owner and shop settings...');
       await User.create({
         name: 'Chava Owner',
-        phone: env.DEFAULT_OWNER_PHONE || '9876543210',
+        phone: env.DEFAULT_OWNER_PHONE || '9730989502',
         password: env.DEFAULT_OWNER_PASSWORD || 'Owner@123',
         role: 'owner',
         pin: '1234',
@@ -21,7 +21,7 @@ connectDB().then(async () => {
       await Settings.create({
         shopName: 'Chava Fitness Club',
         address: 'Shop No. 5, Fitness Plaza, Pune - 411001',
-        phone: '9876543210',
+        phone: '9730989502',
         email: 'chava@fitness.in',
         gstin: '27AABCC1234D1Z5',
         state: 'Maharashtra',
@@ -29,7 +29,7 @@ connectDB().then(async () => {
         receiptFooter: 'Thank you for shopping at Chava Fitness Club! Stay fit, stay strong.',
         staffMaxDiscountPct: 10,
       });
-      console.log(`✅ Default owner ready: ${env.DEFAULT_OWNER_PHONE || '9876543210'} / ${env.DEFAULT_OWNER_PASSWORD || 'Owner@123'}`);
+      console.log(`✅ Default owner ready: ${env.DEFAULT_OWNER_PHONE || '9730989502'} / ${env.DEFAULT_OWNER_PASSWORD || 'Owner@123'}`);
     }
 
     const { Category } = await import('./models/Category.js');

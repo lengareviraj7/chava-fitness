@@ -8,7 +8,7 @@ const envSchema = z.object({
   MONGODB_URI: z.string().optional(),
   JWT_SECRET: z.string().default('chava_fitness_jwt_secret_key_2026_dev'),
   CLIENT_URL: z.string().default('http://localhost:5173'),
-  DEFAULT_OWNER_PHONE: z.string().default('9876543210'),
+  DEFAULT_OWNER_PHONE: z.string().default('9730989502'),
   DEFAULT_OWNER_PASSWORD: z.string().default('Owner@123'),
 });
 

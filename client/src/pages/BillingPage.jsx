@@ -41,7 +41,7 @@ import { UdhariTab } from '../components/billing/UdhariTab.jsx';
 import { EditBillModal } from '../components/billing/EditBillModal.jsx';
 import { DeleteBillModal } from '../components/billing/DeleteBillModal.jsx';
 
-export function generateBillWhatsAppMessage(bill) {
+export function generateBillWhatsAppMessage(bill, shopPhone = '9730989502') {
   if (!bill) return '';
   const customerName = bill.customerSnapshot?.name || 'Customer';
   const village = bill.customerSnapshot?.address || 'Visapur';
@@ -90,7 +90,7 @@ export function generateBillWhatsAppMessage(bill) {
   }
 
   msg += `\nFor supplement advice or queries, contact us:\n`;
-  msg += `📞 +91 9876543210 (Chava Fitness Club, Visapur)\n\n`;
+  msg += `📞 +91 ${shopPhone || '9730989502'} (Chava Fitness Club, Visapur)\n\n`;
   msg += `Stay Fit, Stay Strong! 💪🏋️‍♂️`;
 
   return msg;
@@ -125,6 +125,7 @@ export function BillingPage() {
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerResults, setCustomerResults] = useState([]);
   const [defaultAddress, setDefaultAddress] = useState('Visapur');
+  const [shopPhone, setShopPhone] = useState('9730989502');
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
   const [newCustomerForm, setNewCustomerForm] = useState({ name: '', phone: '', address: 'Visapur' });
   const [nameError, setNameError] = useState('');
@@ -362,11 +363,12 @@ export function BillingPage() {
     }
   }
 
-  // Load Default Customer Address from Settings
+  // Load Default Customer Address & Shop Phone from Settings
   useEffect(() => {
     settingsApi.get().then((res) => {
-      const addr = res.data?.data?.settings?.defaultCustomerAddress;
-      if (addr) setDefaultAddress(addr);
+      const s = res.data?.data?.settings;
+      if (s?.defaultCustomerAddress) setDefaultAddress(s.defaultCustomerAddress);
+      if (s?.phone) setShopPhone(s.phone);
     }).catch(() => {});
   }, []);
 
@@ -1153,7 +1155,7 @@ export function BillingPage() {
       {/* MODAL: COMPLETED RECEIPT & WHATSAPP GREETING SCREEN */}
       {/* ========================================================================= */}
       {completedBill && (() => {
-        const billMsg = generateBillWhatsAppMessage(completedBill);
+        const billMsg = generateBillWhatsAppMessage(completedBill, shopPhone);
         const cleanPhone = (completedBill.customerSnapshot?.phone || '').replace(/\D/g, '');
         const phoneWithCountry = cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`;
         const waLink = cleanPhone ? `https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(billMsg)}` : `https://wa.me/?text=${encodeURIComponent(billMsg)}`;
@@ -1271,7 +1273,7 @@ export function BillingPage() {
                     className="w-14 h-14 rounded-full mx-auto mb-1 object-cover"
                   />
                   <h2 className="text-sm font-black tracking-tight uppercase">CHHAVA FITNESS & NUTRITION CENTER</h2>
-                  <p className="text-[10px] font-bold uppercase">VISAPUR</p>
+                  <p className="text-[10px] font-bold uppercase">VISAPUR · Ph: +91 {shopPhone}</p>
                   <p>Tax Invoice</p>
                   <p>Bill: {completedBill.billNo}</p>
                 </div>

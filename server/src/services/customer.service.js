@@ -160,14 +160,18 @@ export const customerService = {
     const thresholdDate = new Date(Date.now() - refillDays * 24 * 60 * 60 * 1000);
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const bills = await Bill.find({
-      customerId: { $ne: null },
-      createdAt: { $lte: thresholdDate },
-      status: { $ne: 'void' },
-    })
-      .populate('customerId')
-      .sort({ createdAt: -1 })
-      .limit(200);
+    const [bills, shopSettings] = await Promise.all([
+      Bill.find({
+        customerId: { $ne: null },
+        createdAt: { $lte: thresholdDate },
+        status: { $ne: 'void' },
+      })
+        .populate('customerId')
+        .sort({ createdAt: -1 })
+        .limit(200),
+      Settings.findOne().lean(),
+    ]);
+    const shopPhone = shopSettings?.phone || '9730989502';
 
     const reminders = [];
     const seenCustomers = new Set();
@@ -185,7 +189,7 @@ export const customerService = {
             (Date.now() - new Date(bill.createdAt).getTime()) / (1000 * 60 * 60 * 24)
           );
           const waMessage = encodeURIComponent(
-            `Hi ${cust.name}! Your supply of ${item.nameSnapshot} from Chava Fitness Club was purchased ${daysAgo} days ago and may be running low. Visit us or message here to refill!`
+            `Hi ${cust.name}! Your supply of ${item.nameSnapshot} from Chava Fitness Club was purchased ${daysAgo} days ago and may be running low. Visit us or contact +91 ${shopPhone} to refill!`
           );
           reminders.push({
             customerId: cust._id,
