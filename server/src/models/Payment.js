@@ -36,6 +36,17 @@ const paymentSchema = new mongoose.Schema(
       type: String,
       default: 'sale',
     },
+    status: {
+      type: String,
+      enum: ['completed', 'voided'],
+      default: 'completed',
+      index: true,
+    },
+    idempotencyKey: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
     createdAt: {
       type: Date,
       default: Date.now,

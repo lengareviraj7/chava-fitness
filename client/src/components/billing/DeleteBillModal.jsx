@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Trash2, CheckCircle, X } from 'lucide-react';
 import { billingApi } from '../../api/billing.js';
 import { formatINR } from '../../utils/money.js';
+import { getErrorMessage } from '../../utils/getErrorMessage.js';
 
 export function DeleteBillModal({ bill, onClose, onSuccess }) {
   const [reason, setReason] = useState('Created by mistake');
@@ -9,9 +10,12 @@ export function DeleteBillModal({ bill, onClose, onSuccess }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const deleteLockRef = useRef(false);
 
   async function handleDelete(e) {
     e.preventDefault();
+    if (deleteLockRef.current) return;
+    deleteLockRef.current = true;
     setIsDeleting(true);
     setError('');
 
@@ -30,8 +34,9 @@ export function DeleteBillModal({ bill, onClose, onSuccess }) {
         onSuccess();
       }, 1000);
     } catch (err) {
-      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to delete/void bill');
+      setError(getErrorMessage(err, 'Failed to delete/void bill'));
     } finally {
+      deleteLockRef.current = false;
       setIsDeleting(false);
     }
   }

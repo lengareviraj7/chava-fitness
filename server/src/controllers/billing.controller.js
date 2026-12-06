@@ -94,6 +94,7 @@ export const billingController = {
           amountPaise: req.body.amountPaise != null ? Number(req.body.amountPaise) : null,
           mode: req.body.mode || 'cash',
           refNo: req.body.refNo || '',
+          idempotencyKey: req.body.idempotencyKey || null,
         },
         req.user
       );

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   IndianRupee,
   Clock,
@@ -25,6 +25,7 @@ import {
 import axios from '../../api/axios.js';
 import { billingApi } from '../../api/billing.js';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../../utils/money.js';
+import { getErrorMessage, createIdempotencyKey } from '../../utils/getErrorMessage.js';
 import { EditBillModal } from './EditBillModal.jsx';
 import { DeleteBillModal } from './DeleteBillModal.jsx';
 
@@ -48,6 +49,8 @@ export function UdhariTab({ user, onBillSelect }) {
   const [settleRefNo, setSettleRefNo] = useState('');
   const [isSettling, setIsSettling] = useState(false);
   const [settleError, setSettleError] = useState('');
+  const settleLockRef = useRef(false);
+  const settleIdemKeyRef = useRef(createIdempotencyKey('udhari'));
   const [settleSuccess, setSettleSuccess] = useState('');
 
   // Reminder Modal State
@@ -89,6 +92,7 @@ export function UdhariTab({ user, onBillSelect }) {
 
   // Open Settle Modal
   function handleOpenSettle(bill) {
+    settleIdemKeyRef.current = createIdempotencyKey('udhari');
     setSettleModalBill(bill);
     setSettleAmount(paiseToRupees(bill.duePaise).toString());
     setSettleMode('cash');
@@ -100,7 +104,7 @@ export function UdhariTab({ user, onBillSelect }) {
   // Submit Settlement
   async function handleConfirmSettle(e) {
     e.preventDefault();
-    if (!settleModalBill) return;
+    if (!settleModalBill || settleLockRef.current) return;
 
     const amtPaise = rupeesToPaise(Number(settleAmount));
     if (!amtPaise || amtPaise <= 0) {
@@ -108,6 +112,7 @@ export function UdhariTab({ user, onBillSelect }) {
       return;
     }
 
+    settleLockRef.current = true;
     setIsSettling(true);
     setSettleError('');
     try {
@@ -115,6 +120,7 @@ export function UdhariTab({ user, onBillSelect }) {
         amountPaise: amtPaise,
         mode: settleMode,
         refNo: settleRefNo,
+        idempotencyKey: settleIdemKeyRef.current,
       });
 
       setSettleSuccess(`Settled successfully! Receipt: ${res.data.data.receiptNo}`);
@@ -123,8 +129,9 @@ export function UdhariTab({ user, onBillSelect }) {
         fetchUdhariList();
       }, 1200);
     } catch (err) {
-      setSettleError(err.response?.data?.error || 'Failed to settle udhari payment');
+      setSettleError(getErrorMessage(err, 'Failed to settle udhari payment'));
     } finally {
+      settleLockRef.current = false;
       setIsSettling(false);
     }
   }

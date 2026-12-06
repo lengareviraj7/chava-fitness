@@ -15,7 +15,7 @@ export const returnController = {
 
   async create(req, res, next) {
     try {
-      const { billId, returnLines, settlement, reason, note, ownerPin } = req.body;
+      const { billId, returnLines, settlement, reason, note, ownerPin, idempotencyKey } = req.body;
       const creditNote = await returnService.createReturn({
         billId,
         returnLines,
@@ -24,6 +24,7 @@ export const returnController = {
         note,
         userId: req.user._id,
         ownerPin,
+        idempotencyKey,
       });
       return sendSuccess(res, { creditNote }, 'Return processed successfully', 201);
     } catch (err) {

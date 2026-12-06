@@ -33,6 +33,7 @@ import { stockApi, purchasesApi, suppliersApi } from '../api/stock.js';
 import { productsApi, categoriesApi, brandsApi } from '../api/products.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../utils/money.js';
+import { getErrorMessage, createIdempotencyKey } from '../utils/getErrorMessage.js';
 import { MonthYearPicker } from '../components/stock/MonthYearPicker.jsx';
 import { NewProductInlinePanel } from '../components/stock/NewProductInlinePanel.jsx';
 import { NewVariantInlinePanel } from '../components/stock/NewVariantInlinePanel.jsx';
@@ -97,6 +98,10 @@ export function StockPage() {
   const [paymentForm, setPaymentForm] = useState({ amount: '', mode: 'cash', refNo: '' });
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState('');
+  const voidLockRef = useRef(false);
+  const supplierLockRef = useRef(false);
+  const paymentLockRef = useRef(false);
+  const paymentIdemKeyRef = useRef(createIdempotencyKey('sup_pay'));
 
   // Products, Categories and Brands Cache for Purchase Inward
   const [searchParams] = useSearchParams();
@@ -230,7 +235,8 @@ export function StockPage() {
   // Handle Void Purchase
   async function handleVoidPurchase(e) {
     e.preventDefault();
-    if (!selectedPurchase) return;
+    if (!selectedPurchase || voidLockRef.current) return;
+    voidLockRef.current = true;
     setVoiding(true);
     setVoidError('');
     try {
@@ -240,8 +246,9 @@ export function StockPage() {
       loadPurchases();
       loadStock();
     } catch (err) {
-      setVoidError(err.response?.data?.error?.message || 'Failed to void purchase');
+      setVoidError(getErrorMessage(err, 'Failed to void purchase'));
     } finally {
+      voidLockRef.current = false;
       setVoiding(false);
     }
   }
@@ -249,6 +256,8 @@ export function StockPage() {
   // Handle Supplier Create
   async function handleSupplierSubmit(e) {
     e.preventDefault();
+    if (supplierLockRef.current) return;
+    supplierLockRef.current = true;
     setSavingSupplier(true);
     setSupplierError('');
     try {
@@ -257,8 +266,9 @@ export function StockPage() {
       setSupplierForm({ name: '', phone: '', gstin: '', address: '' });
       loadSuppliers();
     } catch (err) {
-      setSupplierError(err.response?.data?.error?.message || 'Failed to create supplier');
+      setSupplierError(getErrorMessage(err, 'Failed to create supplier'));
     } finally {
+      supplierLockRef.current = false;
       setSavingSupplier(false);
     }
   }
@@ -307,7 +317,8 @@ export function StockPage() {
   async function handlePaymentSubmit(e) {
     e.preventDefault();
     const currentSupplier = selectedSupplierLedger || paymentSupplier;
-    if (!currentSupplier) return;
+    if (!currentSupplier || paymentLockRef.current) return;
+    paymentLockRef.current = true;
     setPaying(true);
     setPaymentError('');
     setPaymentSuccessMsg('');
@@ -323,7 +334,9 @@ export function StockPage() {
         amountPaise: rupeesToPaise(amountNum),
         mode: paymentForm.mode,
         refNo: paymentForm.refNo,
+        idempotencyKey: paymentIdemKeyRef.current,
       });
+      paymentIdemKeyRef.current = createIdempotencyKey('sup_pay');
 
       // Refresh supplier summary ledger
       const summaryRes = await suppliersApi.getSummary(currentSupplier._id);
@@ -360,8 +373,9 @@ export function StockPage() {
       loadSuppliers();
       loadPurchases();
     } catch (err) {
-      setPaymentError(err.response?.data?.error?.message || err.message || 'Failed to record payment');
+      setPaymentError(getErrorMessage(err, 'Failed to record payment'));
     } finally {
+      paymentLockRef.current = false;
       setPaying(false);
     }
   }
@@ -1925,9 +1939,14 @@ function NewPurchaseModal({
   const [quickSupplierForm, setQuickSupplierForm] = useState({ name: '', phone: '', gstin: '', address: '' });
   const [savingQuickSupplier, setSavingQuickSupplier] = useState(false);
   const [quickSupplierError, setQuickSupplierError] = useState('');
+  const quickSupplierLockRef = useRef(false);
+  const inwardLockRef = useRef(false);
+  const inwardIdemKeyRef = useRef(createIdempotencyKey('inward'));
 
   async function handleQuickSupplierSubmit(e) {
     e.preventDefault();
+    if (quickSupplierLockRef.current) return;
+    quickSupplierLockRef.current = true;
     setSavingQuickSupplier(true);
     setQuickSupplierError('');
     try {
@@ -1941,8 +1960,9 @@ function NewPurchaseModal({
       setShowQuickSupplierModal(false);
       setQuickSupplierForm({ name: '', phone: '', gstin: '', address: '' });
     } catch (err) {
-      setQuickSupplierError(err.response?.data?.error?.message || 'Failed to create supplier');
+      setQuickSupplierError(getErrorMessage(err, 'Failed to create supplier'));
     } finally {
+      quickSupplierLockRef.current = false;
       setSavingQuickSupplier(false);
     }
   }
@@ -2325,6 +2345,8 @@ function NewPurchaseModal({
 
   // Final Atomic Save Request
   async function handleConfirmAtomicInward() {
+    if (inwardLockRef.current) return;
+    inwardLockRef.current = true;
     setSaving(true);
     setError('');
 
@@ -2336,7 +2358,7 @@ function NewPurchaseModal({
         paidPaise: initialPaidPaise,
         paymentMode,
         refNo: refNo.trim(),
-        idempotencyKey: `inward_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        idempotencyKey: inwardIdemKeyRef.current,
         newProducts: newProducts.map((p) => {
           const productLines = items.filter((it) => it.tempProductId === p.tempProductId);
           return {
@@ -2387,6 +2409,7 @@ function NewPurchaseModal({
       };
 
       await purchasesApi.create(payload);
+      inwardIdemKeyRef.current = createIdempotencyKey('inward');
 
       // On successful creation, wipe the draft
       localStorage.removeItem('chava_inward_purchase_draft');
@@ -2394,12 +2417,9 @@ function NewPurchaseModal({
       onSuccess();
     } catch (err) {
       setShowConfirmModal(false);
-      setError(
-        err.response?.data?.error?.message ||
-          err.response?.data?.message ||
-          'Failed to record purchase inward. Please review errors.'
-      );
+      setError(getErrorMessage(err, 'Failed to record purchase inward. Please review errors.'));
     } finally {
+      inwardLockRef.current = false;
       setSaving(false);
     }
   }

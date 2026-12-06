@@ -33,6 +33,11 @@ const supplierPaymentSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    idempotencyKey: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

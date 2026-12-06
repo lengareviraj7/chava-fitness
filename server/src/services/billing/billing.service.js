@@ -14,6 +14,7 @@ import { User } from '../../models/User.js';
 import { nextSeq, getFinancialYear } from '../../models/Counter.js';
 import { stockService } from '../stock.service.js';
 import { toAsciiDigits } from '../../utils/toAsciiDigits.js';
+import { withIdempotency } from '../../utils/withIdempotency.js';
 
 export const billingService = {
   /**
@@ -69,13 +70,33 @@ export const billingService = {
       throw new Error('Cart cannot be empty');
     }
 
-    // 1. Idempotency Check
+    // 1. Fast-path idempotency check + distributed lock around checkout
     if (idempotencyKey) {
       const existing = await Bill.findOne({ idempotencyKey });
       if (existing) {
         return { bill: existing, duplicate: true };
       }
     }
+
+    return withIdempotency('checkout', idempotencyKey, async () => {
+      return this._executeCheckout(payload, user);
+    });
+  },
+
+  async _executeCheckout(payload, user) {
+    const {
+      items = [],
+      billDiscount = null,
+      customerId: explicitCustomerId = null,
+      customerName = null,
+      customerPhone = null,
+      customerAddress = null,
+      payments = [],
+      dueDate = null,
+      idempotencyKey = null,
+      approvalPin = null,
+      expectedGrandTotalPaise = null,
+    } = payload;
 
     // 2. Load settings & customer
     const settings = (await Settings.findOne()) || {
@@ -273,135 +294,163 @@ export const billingService = {
     const prefix = settings.billPrefix || 'PS';
     const seq = await nextSeq(`bill_${fy}`);
     const billNo = `${prefix}/${fy}/${String(seq).padStart(6, '0')}`;
+    const billId = new mongoose.Types.ObjectId();
 
-    // 9. Decrement stock batches & log stock movements
-    for (const line of processedLines) {
-      for (const alloc of line.allocations) {
-        const batch = await StockBatch.findById(alloc.batchId);
-        if (!batch || batch.qtyLeft < alloc.qty) {
-          throw new Error(`Stock depleted for batch ${alloc.batchNo}`);
+    // 9. Atomically decrement stock batches & log stock movements with rollback protection
+    const deductedBatches = [];
+    const createdMovementIds = [];
+    let savedBill = null;
+    try {
+      for (const line of processedLines) {
+        for (const alloc of line.allocations) {
+          const updatedBatch = await StockBatch.findOneAndUpdate(
+            { _id: alloc.batchId, qtyLeft: { $gte: alloc.qty } },
+            { $inc: { qtyLeft: -alloc.qty } },
+            { new: true }
+          );
+          if (!updatedBatch) {
+            throw new Error(`Stock depleted for batch ${alloc.batchNo}`);
+          }
+          deductedBatches.push({ batchId: alloc.batchId, qty: alloc.qty });
+
+          const mv = await StockMovement.create({
+            productId: line.productId,
+            variantId: line.variantId,
+            batchId: updatedBatch._id,
+            qty: -alloc.qty,
+            type: 'sale',
+            reason: 'sale',
+            refType: 'bill',
+            refId: billId,
+            balanceAfter: updatedBatch.qtyLeft,
+            createdBy: user._id,
+          });
+          createdMovementIds.push(mv._id);
         }
+      }
 
-        batch.qtyLeft -= alloc.qty;
-        await batch.save();
-
-        await StockMovement.create({
+      // 10. Assemble Bill Items with calculated net & tax
+      const billItems = processedLines.map((line, idx) => {
+        const qLine = quote.lines[idx];
+        return {
+          lineId: line.lineId,
           productId: line.productId,
           variantId: line.variantId,
-          batchId: batch._id,
-          qty: -alloc.qty,
+          nameSnapshot: line.nameSnapshot,
+          brand: line.brand,
+          flavour: line.flavour,
+          size: line.size,
+          hsn: line.hsn,
+          barcode: line.barcode,
+          qty: line.qty,
+          mrpPaise: line.mrpPaise,
+          unitPricePaise: line.unitPricePaise,
+          priceOverridden: line.priceOverridden,
+          lineDiscountPaise: qLine.lineDiscountPaise,
+          billDiscountSharePaise: qLine.billDiscountSharePaise,
+          netPaise: qLine.netPaise,
+          taxablePaise: qLine.taxablePaise,
+          cgstPaise: qLine.cgstPaise,
+          sgstPaise: qLine.sgstPaise,
+          igstPaise: qLine.igstPaise,
+          gstRate: qLine.gstRate,
+          allocations: line.allocations,
+          costTotalPaise: line.costTotalPaise,
+          returnedQty: 0,
+        };
+      });
+
+      const bill = new Bill({
+        _id: billId,
+        billNo,
+        fy,
+        status: 'completed',
+        customerId: customer ? customer._id : null,
+        customerSnapshot,
+        gstType: isInterState ? 'inter' : 'intra',
+        staffId: user._id,
+        staffNameSnapshot: user.name,
+        items: billItems,
+        subtotalPaise: quote.subtotalPaise,
+        lineDiscountTotalPaise: quote.lineDiscountTotalPaise,
+        billDiscountPaise: quote.billDiscountPaise,
+        taxablePaise: quote.taxablePaise,
+        cgstPaise: quote.cgstPaise,
+        sgstPaise: quote.sgstPaise,
+        igstPaise: quote.igstPaise,
+        roundOffPaise: quote.roundOffPaise,
+        grandTotalPaise: quote.grandTotalPaise,
+        savingsPaise: quote.savingsPaise,
+        paidPaise: totalPaidPaise,
+        duePaise,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        paymentSummary: paymentRecords.map((p) => ({ mode: p.mode, amountPaise: p.amountPaise })),
+        profitPaise: quote.profitPaise,
+        idempotencyKey,
+      });
+
+      await bill.save();
+      savedBill = bill;
+
+      // Save individual payments
+      for (const pr of paymentRecords) {
+        await Payment.create({
+          billId: bill._id,
+          customerId: customer ? customer._id : null,
+          mode: pr.mode,
+          amountPaise: pr.amountPaise,
+          refNo: pr.refNo,
+          cashTenderedPaise: pr.cashTenderedPaise,
           type: 'sale',
-          reason: 'sale',
+        });
+      }
+
+      // Update customer due if credit sale
+      if (customer && duePaise > 0) {
+        customer.dueBalancePaise += duePaise;
+        await customer.save();
+
+        await CustomerLedger.create({
+          customerId: customer._id,
+          type: 'bill_due',
+          amountPaise: duePaise,
+          balanceAfterPaise: customer.dueBalancePaise,
           refType: 'bill',
-          refId: new mongoose.Types.ObjectId(), // Will be updated or linked
-          balanceAfter: batch.qtyLeft,
+          refId: bill._id,
+          note: `Credit sale (Udhari) from bill ${bill.billNo}${dueDate ? ` (Promise date: ${new Date(dueDate).toLocaleDateString('en-IN')})` : ''}`,
           createdBy: user._id,
         });
       }
+
+      // Redact profit for staff
+      const sanitizedBill = bill.toObject();
+      if (user.role === 'staff') {
+        delete sanitizedBill.profitPaise;
+        sanitizedBill.items.forEach((it) => {
+          delete it.costTotalPaise;
+          it.allocations?.forEach((a) => delete a.unitCostPaise);
+        });
+      }
+
+      return { bill: sanitizedBill, duplicate: false };
+    } catch (err) {
+      // Roll back stock deductions if bill was never saved
+      if (!savedBill) {
+        for (const d of deductedBatches) {
+          await StockBatch.updateOne({ _id: d.batchId }, { $inc: { qtyLeft: d.qty } }).catch(() => {});
+        }
+        if (createdMovementIds.length > 0) {
+          await StockMovement.deleteMany({ _id: { $in: createdMovementIds } }).catch(() => {});
+        }
+      }
+      if (err.code === 11000 && idempotencyKey) {
+        const existing = await Bill.findOne({ idempotencyKey });
+        if (existing) {
+          return { bill: existing, duplicate: true };
+        }
+      }
+      throw err;
     }
-
-    // 10. Assemble Bill Items with calculated net & tax
-    const billItems = processedLines.map((line, idx) => {
-      const qLine = quote.lines[idx];
-      return {
-        lineId: line.lineId,
-        productId: line.productId,
-        variantId: line.variantId,
-        nameSnapshot: line.nameSnapshot,
-        brand: line.brand,
-        flavour: line.flavour,
-        size: line.size,
-        hsn: line.hsn,
-        barcode: line.barcode,
-        qty: line.qty,
-        mrpPaise: line.mrpPaise,
-        unitPricePaise: line.unitPricePaise,
-        priceOverridden: line.priceOverridden,
-        lineDiscountPaise: qLine.lineDiscountPaise,
-        billDiscountSharePaise: qLine.billDiscountSharePaise,
-        netPaise: qLine.netPaise,
-        taxablePaise: qLine.taxablePaise,
-        cgstPaise: qLine.cgstPaise,
-        sgstPaise: qLine.sgstPaise,
-        igstPaise: qLine.igstPaise,
-        gstRate: qLine.gstRate,
-        allocations: line.allocations,
-        costTotalPaise: line.costTotalPaise,
-        returnedQty: 0,
-      };
-    });
-
-    const bill = new Bill({
-      billNo,
-      fy,
-      status: 'completed',
-      customerId: customer ? customer._id : null,
-      customerSnapshot,
-      gstType: isInterState ? 'inter' : 'intra',
-      staffId: user._id,
-      staffNameSnapshot: user.name,
-      items: billItems,
-      subtotalPaise: quote.subtotalPaise,
-      lineDiscountTotalPaise: quote.lineDiscountTotalPaise,
-      billDiscountPaise: quote.billDiscountPaise,
-      taxablePaise: quote.taxablePaise,
-      cgstPaise: quote.cgstPaise,
-      sgstPaise: quote.sgstPaise,
-      igstPaise: quote.igstPaise,
-      roundOffPaise: quote.roundOffPaise,
-      grandTotalPaise: quote.grandTotalPaise,
-      savingsPaise: quote.savingsPaise,
-      paidPaise: totalPaidPaise,
-      duePaise,
-      dueDate: dueDate ? new Date(dueDate) : null,
-      paymentSummary: paymentRecords.map((p) => ({ mode: p.mode, amountPaise: p.amountPaise })),
-      profitPaise: quote.profitPaise,
-      idempotencyKey,
-    });
-
-    await bill.save();
-
-    // Save individual payments
-    for (const pr of paymentRecords) {
-      await Payment.create({
-        billId: bill._id,
-        customerId: customer ? customer._id : null,
-        mode: pr.mode,
-        amountPaise: pr.amountPaise,
-        refNo: pr.refNo,
-        cashTenderedPaise: pr.cashTenderedPaise,
-        type: 'sale',
-      });
-    }
-
-    // Update customer due if credit sale
-    if (customer && duePaise > 0) {
-      customer.dueBalancePaise += duePaise;
-      await customer.save();
-
-      await CustomerLedger.create({
-        customerId: customer._id,
-        type: 'bill_due',
-        amountPaise: duePaise,
-        balanceAfterPaise: customer.dueBalancePaise,
-        refType: 'bill',
-        refId: bill._id,
-        note: `Credit sale (Udhari) from bill ${bill.billNo}${dueDate ? ` (Promise date: ${new Date(dueDate).toLocaleDateString('en-IN')})` : ''}`,
-        createdBy: user._id,
-      });
-    }
-
-    // Redact profit for staff
-    const sanitizedBill = bill.toObject();
-    if (user.role === 'staff') {
-      delete sanitizedBill.profitPaise;
-      sanitizedBill.items.forEach((it) => {
-        delete it.costTotalPaise;
-        it.allocations?.forEach((a) => delete a.unitCostPaise);
-      });
-    }
-
-    return { bill: sanitizedBill, duplicate: false };
   },
 
   /**
@@ -498,20 +547,36 @@ export const billingService = {
    * - Either sets bill status to 'voided' or deletes it permanently
    */
   async voidOrDeleteBill(id, { reason = 'Created by mistake', permanentDelete = false } = {}, user) {
-    const bill = await Bill.findById(id);
-    if (!bill) throw new Error('Bill not found');
-    if (bill.status === 'voided') throw new Error('Bill is already voided');
+    // Atomically claim the bill so concurrent void/delete clicks cannot restore stock twice
+    const bill = await Bill.findOneAndUpdate(
+      { _id: id, status: { $ne: 'voided' } },
+      {
+        $set: {
+          status: 'voided',
+          voidReason: reason || 'Created by mistake',
+          voidedAt: new Date(),
+          voidedBy: user._id,
+        },
+      },
+      { new: false }
+    );
+    if (!bill) {
+      const existing = await Bill.findById(id).lean();
+      if (!existing) throw new Error('Bill not found');
+      throw new Error('Bill is already voided');
+    }
 
     // 1. Reverse stock batch deductions
     if (Array.isArray(bill.items)) {
       for (const item of bill.items) {
         if (Array.isArray(item.allocations)) {
           for (const alloc of item.allocations) {
-            const batch = await StockBatch.findById(alloc.batchId);
+            const batch = await StockBatch.findOneAndUpdate(
+              { _id: alloc.batchId },
+              { $inc: { qtyLeft: alloc.qty } },
+              { new: true }
+            );
             if (batch) {
-              batch.qtyLeft += alloc.qty;
-              await batch.save();
-
               await StockMovement.create({
                 productId: item.productId,
                 variantId: item.variantId,
@@ -550,23 +615,18 @@ export const billingService = {
       }
     }
 
-    // 3. Either permanent delete or mark as voided
+    // 3. Either permanent delete or keep voided
     if (permanentDelete) {
       await Payment.deleteMany({ billId: bill._id });
       await Bill.findByIdAndDelete(bill._id);
       return { success: true, deleted: true, billId: bill._id, billNo: bill.billNo };
     }
 
-    bill.status = 'voided';
-    bill.duePaise = 0;
-    bill.voidReason = reason || 'Created by mistake';
-    bill.voidedAt = new Date();
-    bill.voidedBy = user._id;
-    await bill.save();
-
+    await Bill.updateOne({ _id: bill._id }, { $set: { duePaise: 0 } });
     await Payment.updateMany({ billId: bill._id }, { status: 'voided' });
+    const voidedBill = await Bill.findById(bill._id);
 
-    return { success: true, voided: true, bill };
+    return { success: true, voided: true, bill: voidedBill };
   },
 
   /**

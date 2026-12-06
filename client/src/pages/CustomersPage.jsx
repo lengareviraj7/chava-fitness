@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Users,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { customersApi } from '../api/customers.js';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../utils/money.js';
+import { getErrorMessage, createIdempotencyKey } from '../utils/getErrorMessage.js';
 import { ExportAllExcelButton } from '../components/ui/ExportAllExcelButton.jsx';
 
 // ---- Customer Form Modal ----
@@ -35,9 +36,12 @@ function CustomerFormModal({ customer, onSave, onClose }) {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const saveLockRef = useRef(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -56,8 +60,9 @@ function CustomerFormModal({ customer, onSave, onClose }) {
       }
       onSave();
     } catch (err) {
-      setError(err.response?.data?.error?.message || 'Failed to save customer');
+      setError(getErrorMessage(err, 'Failed to save customer'));
     } finally {
+      saveLockRef.current = false;
       setSaving(false);
     }
   }
@@ -184,9 +189,13 @@ function DueCollectionModal({ customer, onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null);
+  const collectLockRef = useRef(false);
+  const collectIdemKeyRef = useRef(createIdempotencyKey('due'));
 
   async function handleCollect(e) {
     e.preventDefault();
+    if (collectLockRef.current) return;
+    collectLockRef.current = true;
     setLoading(true);
     setError('');
     try {
@@ -195,11 +204,13 @@ function DueCollectionModal({ customer, onClose, onSuccess }) {
         amountPaise,
         mode,
         refNo: refNo.trim(),
+        idempotencyKey: collectIdemKeyRef.current,
       });
       setReceipt(res.data.data);
     } catch (err) {
-      setError(err.response?.data?.error?.message || 'Collection failed');
+      setError(getErrorMessage(err, 'Collection failed'));
     } finally {
+      collectLockRef.current = false;
       setLoading(false);
     }
   }

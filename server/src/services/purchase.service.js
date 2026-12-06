@@ -10,6 +10,7 @@ import { nextSeq, getFinancialYear } from '../models/Counter.js';
 import { normalizeDupKey } from '../utils/dupKey.js';
 import { generateSku } from '../utils/sku.js';
 import { failpoint } from '../utils/failpoint.js';
+import { withIdempotency } from '../utils/withIdempotency.js';
 
 function parseExpiryMonth(input, trackExpiry = true) {
   if (trackExpiry === false) return null;
@@ -107,11 +108,30 @@ export const purchaseService = {
     if (!supplierInvoiceNo) throw new Error('Supplier invoice number is required');
     if (!items || items.length === 0) throw new Error('At least one item is required');
 
-    // 1. Idempotency check: if already processed, return existing
+    // 1. Idempotency check + distributed lock around purchase creation
     if (idempotencyKey) {
       const existing = await Purchase.findOne({ idempotencyKey }).populate('supplierId', 'name phone gstin');
       if (existing) return existing;
     }
+
+    return withIdempotency('purchase', idempotencyKey, async () => {
+      return this._executeCreatePurchase(data, userId);
+    });
+  },
+
+  async _executeCreatePurchase(data, userId) {
+    const {
+      supplierId,
+      supplierInvoiceNo,
+      invoiceDate,
+      items,
+      paidPaise = 0,
+      paymentMode = 'cash',
+      refNo = '',
+      idempotencyKey,
+      newProducts = [],
+      newVariants = [],
+    } = data;
 
     // Try starting a session & transaction if replica set is available
     let session = null;
@@ -770,13 +790,23 @@ export const purchaseService = {
       }
     }
 
+    // Atomically claim the purchase as voided before mutating stock batches
+    const claimedPurchase = await Purchase.findOneAndUpdate(
+      { _id: id, status: { $ne: 'voided' } },
+      { $set: { status: 'voided', voidReason: voidReason.trim() } },
+      { new: true }
+    );
+    if (!claimedPurchase) {
+      throw new Error('Purchase is already voided');
+    }
+
     // Reverse stock batches and write purchase_void movements
     for (const item of purchase.items) {
       const batch = await StockBatch.findById(item.batchId);
       if (!batch) continue;
 
-      batch.qtyLeft -= item.qty;
-      batch.qtyReceived -= item.qty;
+      batch.qtyLeft = Math.max(0, batch.qtyLeft - item.qty);
+      batch.qtyReceived = Math.max(0, batch.qtyReceived - item.qty);
       await batch.save();
 
       await StockMovement.create({
@@ -793,140 +823,138 @@ export const purchaseService = {
       });
     }
 
-    purchase.status = 'voided';
-    purchase.voidReason = voidReason.trim();
-    await purchase.save();
-
-    return purchase;
+    return claimedPurchase;
   },
 
   /**
    * Return items from a purchase invoice back to the supplier
    */
-  async returnPurchaseItems(id, { items = [], reason = 'other', settlementMode = 'deduct_due', note = '' }, userId) {
+  async returnPurchaseItems(id, { items = [], reason = 'other', settlementMode = 'deduct_due', note = '', idempotencyKey = null }, userId) {
     if (!items || items.length === 0) {
       throw new Error('Please select at least one item quantity to return');
     }
 
-    const purchase = await Purchase.findById(id);
-    if (!purchase) throw new Error('Purchase invoice not found');
-    if (purchase.status === 'voided') throw new Error('Cannot return items from a voided purchase');
-    if (purchase.status === 'returned') throw new Error('All items from this purchase are already returned');
+    return withIdempotency('purchase_return', idempotencyKey, async () => {
+      const purchase = await Purchase.findById(id);
+      if (!purchase) throw new Error('Purchase invoice not found');
+      if (purchase.status === 'voided') throw new Error('Cannot return items from a voided purchase');
+      if (purchase.status === 'returned') throw new Error('All items from this purchase are already returned');
 
-    let totalRefundPaise = 0;
-    const returnItemsRecord = [];
+      let totalRefundPaise = 0;
+      const returnItemsRecord = [];
 
-    for (const reqItem of items) {
-      const returnQty = Number(reqItem.qty);
-      if (!returnQty || returnQty <= 0) continue;
+      for (const reqItem of items) {
+        const returnQty = Number(reqItem.qty);
+        if (!returnQty || returnQty <= 0) continue;
 
-      const line = purchase.items.id(reqItem.lineId) || purchase.items.find((i) => i._id.toString() === reqItem.lineId.toString());
-      if (!line) {
-        throw new Error(`Line item not found on purchase`);
+        const line = purchase.items.id(reqItem.lineId) || purchase.items.find((i) => i._id.toString() === reqItem.lineId.toString());
+        if (!line) {
+          throw new Error(`Line item not found on purchase`);
+        }
+
+        const alreadyReturned = line.returnedQty || 0;
+        const maxCanReturn = line.qty - alreadyReturned;
+        if (returnQty > maxCanReturn) {
+          throw new Error(`Cannot return ${returnQty} of ${line.nameSnapshot}. Maximum returnable is ${maxCanReturn}`);
+        }
+
+        const batch = await StockBatch.findById(line.batchId);
+        if (!batch) {
+          throw new Error(`Physical batch not found for ${line.nameSnapshot}`);
+        }
+
+        if (batch.qtyLeft < returnQty) {
+          throw new Error(
+            `Insufficient stock in batch ${batch.batchNo} to return (Only ${batch.qtyLeft} available, requested to return ${returnQty})`
+          );
+        }
+
+        // Deduct from physical batch
+        batch.qtyLeft -= returnQty;
+        await batch.save();
+
+        // Deduct from Product variant stock
+        const product = await Product.findById(line.productId);
+        if (product) {
+          const variant = product.variants.id(line.variantId);
+          if (variant) {
+            variant.stock = Math.max(0, (variant.stock || 0) - returnQty);
+            await product.save();
+          }
+        }
+
+        // Log StockMovement
+        await StockMovement.create({
+          productId: line.productId,
+          variantId: line.variantId,
+          batchId: batch._id,
+          qty: -returnQty,
+          type: 'purchase_return',
+          reason: 'return',
+          refType: 'purchase_return',
+          refId: purchase._id,
+          balanceAfter: batch.qtyLeft,
+          createdBy: userId,
+        });
+
+        // Calculate refunded item value (unitTotalWithGst * returnQty)
+        const unitTotalWithGst = Math.round(line.lineTotalPaise / line.qty);
+        const lineRefundPaise = unitTotalWithGst * returnQty;
+        totalRefundPaise += lineRefundPaise;
+
+        line.returnedQty = alreadyReturned + returnQty;
+
+        returnItemsRecord.push({
+          lineId: line._id,
+          productId: line.productId,
+          variantId: line.variantId,
+          batchId: batch._id,
+          nameSnapshot: line.nameSnapshot,
+          qty: returnQty,
+          unitCostPaise: line.unitCostPaise,
+          lineTotalPaise: lineRefundPaise,
+        });
       }
 
-      const alreadyReturned = line.returnedQty || 0;
-      const maxCanReturn = line.qty - alreadyReturned;
-      if (returnQty > maxCanReturn) {
-        throw new Error(`Cannot return ${returnQty} of ${line.nameSnapshot}. Maximum returnable is ${maxCanReturn}`);
+      if (returnItemsRecord.length === 0) {
+        throw new Error('No valid items to return');
       }
 
-      const batch = await StockBatch.findById(line.batchId);
-      if (!batch) {
-        throw new Error(`Physical batch not found for ${line.nameSnapshot}`);
-      }
-
-      if (batch.qtyLeft < returnQty) {
-        throw new Error(
-          `Insufficient stock in batch ${batch.batchNo} to return (Only ${batch.qtyLeft} available, requested to return ${returnQty})`
-        );
-      }
-
-      // Deduct from physical batch
-      batch.qtyLeft -= returnQty;
-      await batch.save();
-
-      // Deduct from Product variant stock
-      const product = await Product.findById(line.productId);
-      if (product) {
-        const variant = product.variants.id(line.variantId);
-        if (variant) {
-          variant.stock = Math.max(0, (variant.stock || 0) - returnQty);
-          await product.save();
+      // Financial adjustment: If deduct_due, reduce duePaise
+      if (settlementMode === 'deduct_due') {
+        purchase.duePaise = Math.max(0, purchase.duePaise - totalRefundPaise);
+        if (purchase.duePaise === 0) {
+          purchase.paymentStatus = 'paid';
         }
       }
 
-      // Log StockMovement
-      await StockMovement.create({
-        productId: line.productId,
-        variantId: line.variantId,
-        batchId: batch._id,
-        qty: -returnQty,
-        type: 'purchase_return',
-        reason: 'return',
-        refType: 'purchase_return',
-        refId: purchase._id,
-        balanceAfter: batch.qtyLeft,
+      // Check if fully returned
+      const allFullyReturned = purchase.items.every((it) => (it.returnedQty || 0) >= it.qty);
+      purchase.status = allFullyReturned ? 'returned' : 'partially_returned';
+
+      const returnCounter = (purchase.returns?.length || 0) + 1;
+      const returnNo = `PR/${purchase.purchaseNo}/${returnCounter}`;
+
+      purchase.returns = purchase.returns || [];
+      purchase.returns.push({
+        returnNo,
+        returnReason: reason,
+        settlementMode,
+        refundAmountPaise: totalRefundPaise,
+        items: returnItemsRecord,
+        returnedAt: new Date(),
         createdBy: userId,
       });
 
-      // Calculate refunded item value (unitTotalWithGst * returnQty)
-      const unitTotalWithGst = Math.round(line.lineTotalPaise / line.qty);
-      const lineRefundPaise = unitTotalWithGst * returnQty;
-      totalRefundPaise += lineRefundPaise;
+      await purchase.save();
 
-      line.returnedQty = alreadyReturned + returnQty;
-
-      returnItemsRecord.push({
-        lineId: line._id,
-        productId: line.productId,
-        variantId: line.variantId,
-        batchId: batch._id,
-        nameSnapshot: line.nameSnapshot,
-        qty: returnQty,
-        unitCostPaise: line.unitCostPaise,
-        lineTotalPaise: lineRefundPaise,
-      });
-    }
-
-    if (returnItemsRecord.length === 0) {
-      throw new Error('No valid items to return');
-    }
-
-    // Financial adjustment: If deduct_due, reduce duePaise
-    if (settlementMode === 'deduct_due') {
-      purchase.duePaise = Math.max(0, purchase.duePaise - totalRefundPaise);
-      if (purchase.duePaise === 0) {
-        purchase.paymentStatus = 'paid';
-      }
-    }
-
-    // Check if fully returned
-    const allFullyReturned = purchase.items.every((it) => (it.returnedQty || 0) >= it.qty);
-    purchase.status = allFullyReturned ? 'returned' : 'partially_returned';
-
-    const returnCounter = (purchase.returns?.length || 0) + 1;
-    const returnNo = `PR/${purchase.purchaseNo}/${returnCounter}`;
-
-    purchase.returns = purchase.returns || [];
-    purchase.returns.push({
-      returnNo,
-      returnReason: reason,
-      settlementMode,
-      refundAmountPaise: totalRefundPaise,
-      items: returnItemsRecord,
-      returnedAt: new Date(),
-      createdBy: userId,
+      return {
+        purchase,
+        returnNo,
+        totalRefundPaise,
+        returnedLinesCount: returnItemsRecord.length,
+        returnedItemsCount: returnItemsRecord.reduce((sum, r) => sum + r.qty, 0),
+      };
     });
-
-    await purchase.save();
-
-    return {
-      purchase,
-      returnNo,
-      totalRefundPaise,
-      returnedLinesCount: returnItemsRecord.length,
-      returnedItemsCount: returnItemsRecord.reduce((sum, r) => sum + r.qty, 0),
-    };
   },
 };

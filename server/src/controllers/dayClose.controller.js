@@ -15,13 +15,14 @@ export const dayCloseController = {
 
   async addCashEntry(req, res, next) {
     try {
-      const { date, type, amountPaise, note } = req.body;
+      const { date, type, amountPaise, note, idempotencyKey } = req.body;
       const entry = await dayCloseService.recordCashEntry({
         date,
         type,
         amountPaise: Number(amountPaise),
         note,
         userId: req.user._id,
+        idempotencyKey,
       });
       return sendSuccess(res, { entry }, 'Cash entry recorded', 201);
     } catch (err) {
@@ -32,7 +33,7 @@ export const dayCloseController = {
 
   async closeDay(req, res, next) {
     try {
-      const { date, openingCashPaise, countedCashPaise, denominations, note } = req.body;
+      const { date, openingCashPaise, countedCashPaise, denominations, note, idempotencyKey } = req.body;
       const isStaff = req.user.role === 'staff';
       const dayClose = await dayCloseService.closeDay({
         date,
@@ -42,6 +43,7 @@ export const dayCloseController = {
         note,
         userId: req.user._id,
         isStaff,
+        idempotencyKey,
       });
       return sendSuccess(res, { dayClose }, 'Day closed successfully', 201);
     } catch (err) {

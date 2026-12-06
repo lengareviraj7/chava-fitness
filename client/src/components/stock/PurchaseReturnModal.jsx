@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { X, RotateCcw, AlertTriangle, CheckCircle2, Minus, Plus } from 'lucide-react';
 import { formatINR } from '../../utils/money.js';
 import { purchasesApi } from '../../api/stock.js';
+import { getErrorMessage, createIdempotencyKey } from '../../utils/getErrorMessage.js';
 
 export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
   // Track quantities per item (default to 0 so user chooses exact return qty)
@@ -21,6 +22,8 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const submitLockRef = useRef(false);
+  const idemKeyRef = useRef(createIdempotencyKey('pr_ret'));
 
   // Calculate dynamic return totals
   let estimatedTotalPaise = 0;
@@ -74,11 +77,13 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submitLockRef.current) return;
     if (itemsToReturn.length === 0) {
       setError('Please select at least 1 item quantity to return');
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
     setError('');
 
@@ -88,11 +93,13 @@ export function PurchaseReturnModal({ purchase, onClose, onSuccess }) {
         reason,
         settlementMode,
         note,
+        idempotencyKey: idemKeyRef.current,
       });
       setResult(res.data.data);
     } catch (err) {
-      setError(err.response?.data?.error?.message || err.message || 'Failed to process return');
+      setError(getErrorMessage(err, 'Failed to process return'));
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   }

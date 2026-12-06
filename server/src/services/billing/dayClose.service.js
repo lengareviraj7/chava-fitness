@@ -4,6 +4,7 @@ import { CashEntry } from '../../models/CashEntry.js';
 import { Payment } from '../../models/Payment.js';
 import { Bill } from '../../models/Bill.js';
 import { CreditNote } from '../../models/CreditNote.js';
+import { withIdempotency } from '../../utils/withIdempotency.js';
 
 export function getKolkataDateString(d = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -37,9 +38,10 @@ export const dayCloseService = {
 
     const openingCashPaise = lastClose ? lastClose.countedCashPaise : 0;
 
-    // Payments in date range
+    // Payments in date range (excluding voided bill payments)
     const payments = await Payment.find({
       createdAt: { $gte: start, $lte: end },
+      status: { $ne: 'voided' },
     });
 
     let cashSales = 0;
@@ -55,7 +57,7 @@ export const dayCloseService = {
         if (p.mode === 'cash') cashSales += p.amountPaise;
         else if (p.mode === 'upi') upiSales += p.amountPaise;
         else if (p.mode === 'card') cardSales += p.amountPaise;
-      } else if (p.type === 'due_collection') {
+      } else if (p.type === 'due' || p.type === 'due_collection') {
         if (p.mode === 'cash') cashDueCollected += p.amountPaise;
         else if (p.mode === 'upi') upiDueCollected += p.amountPaise;
         else if (p.mode === 'card') cardDueCollected += p.amountPaise;
@@ -80,7 +82,7 @@ export const dayCloseService = {
 
     const billsCount = await Bill.countDocuments({
       createdAt: { $gte: start, $lte: end },
-      status: { $ne: 'void' },
+      status: { $nin: ['void', 'voided'] },
     });
 
     const returnsCount = await CreditNote.countDocuments({
@@ -135,19 +137,21 @@ export const dayCloseService = {
   /**
    * Record a petty cash entry (cash in, expense, bank deposit, owner draw)
    */
-  async recordCashEntry({ date = getKolkataDateString(), type, amountPaise, note, userId }) {
+  async recordCashEntry({ date = getKolkataDateString(), type, amountPaise, note, userId, idempotencyKey = null }) {
     if (!amountPaise || amountPaise <= 0) {
       const err = new Error('Amount must be positive');
       err.statusCode = 400;
       throw err;
     }
-    return CashEntry.create({
-      date,
-      type,
-      amountPaise,
-      note: note.trim(),
-      createdBy: userId,
-    });
+    return withIdempotency('cash_entry', idempotencyKey, () =>
+      CashEntry.create({
+        date,
+        type,
+        amountPaise,
+        note: note.trim(),
+        createdBy: userId,
+      })
+    );
   },
 
   /**
@@ -161,52 +165,55 @@ export const dayCloseService = {
     note = '',
     userId,
     isStaff = false,
+    idempotencyKey = null,
   }) {
-    const summary = await this.getDaySummary(date, false);
-    const openingCashPaise =
-      userOpening !== null ? userOpening : summary.figures.openingCashPaise;
+    return withIdempotency('day_close', idempotencyKey, async () => {
+      const summary = await this.getDaySummary(date, false);
+      const openingCashPaise =
+        userOpening !== null ? userOpening : summary.figures.openingCashPaise;
 
-    const expectedCashPaise =
-      openingCashPaise +
-      summary.figures.cashSales +
-      summary.figures.cashDueCollected +
-      summary.figures.cashIn -
-      summary.figures.cashRefunds -
-      summary.figures.expenses -
-      summary.figures.bankDeposits -
-      summary.figures.ownerDraws;
+      const expectedCashPaise =
+        openingCashPaise +
+        summary.figures.cashSales +
+        summary.figures.cashDueCollected +
+        summary.figures.cashIn -
+        summary.figures.cashRefunds -
+        summary.figures.expenses -
+        summary.figures.bankDeposits -
+        summary.figures.ownerDraws;
 
-    const differencePaise = countedCashPaise - expectedCashPaise;
+      const differencePaise = countedCashPaise - expectedCashPaise;
 
-    // Check version
-    const existing = await DayClose.find({ date });
-    const version = existing.length + 1;
+      // Check version
+      const existing = await DayClose.find({ date });
+      const version = existing.length + 1;
 
-    // Supersede any active record for this date
-    await DayClose.updateMany({ date, status: 'active' }, { status: 'superseded' });
+      // Supersede any active record for this date
+      await DayClose.updateMany({ date, status: 'active' }, { status: 'superseded' });
 
-    const dayClose = await DayClose.create({
-      date,
-      version,
-      status: 'active',
-      openingCashPaise,
-      figures: summary.figures,
-      expectedCashPaise,
-      countedCashPaise,
-      differencePaise,
-      denominations,
-      note: note.trim(),
-      closedBy: userId,
+      const dayClose = await DayClose.create({
+        date,
+        version,
+        status: 'active',
+        openingCashPaise,
+        figures: summary.figures,
+        expectedCashPaise,
+        countedCashPaise,
+        differencePaise,
+        denominations,
+        note: note.trim(),
+        closedBy: userId,
+      });
+
+      if (isStaff) {
+        const sanitized = dayClose.toObject();
+        delete sanitized.expectedCashPaise;
+        delete sanitized.differencePaise;
+        return sanitized;
+      }
+
+      return dayClose;
     });
-
-    if (isStaff) {
-      const sanitized = dayClose.toObject();
-      delete sanitized.expectedCashPaise;
-      delete sanitized.differencePaise;
-      return sanitized;
-    }
-
-    return dayClose;
   },
 
   /**

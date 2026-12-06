@@ -219,8 +219,8 @@ describe('Phase 4: Customers, Ledger, Dues, Returns & Day Close', () => {
     // Close day
     const dayClose = await dayCloseService.closeDay({
       date: todayDateStr,
-      countedCashPaise: 130000, // 1500 - 200 = 1300 expected, counted 1300 -> 0 difference
-      denominations: { '500': 2, '100': 3 },
+      countedCashPaise: 150000, // 1500 sale + 200 due collected - 200 expense = 1500 expected -> 0 difference
+      denominations: { '500': 3 },
       note: 'All tallies match',
       userId: ownerUser._id,
       isStaff: false,

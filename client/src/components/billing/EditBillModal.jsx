@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Pencil, CheckCircle, X } from 'lucide-react';
 import { billingApi } from '../../api/billing.js';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../../utils/money.js';
+import { getErrorMessage } from '../../utils/getErrorMessage.js';
 
 export function EditBillModal({ bill, onClose, onSuccess }) {
   const rawDate = bill.dueDate ? new Date(bill.dueDate).toISOString().slice(0, 10) : '';
@@ -18,6 +19,7 @@ export function EditBillModal({ bill, onClose, onSuccess }) {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const submitLockRef = useRef(false);
 
   const grandTotalPaise = bill.grandTotalPaise || 0;
   const currentPaidPaise = rupeesToPaise(Number(form.paidAmount) || 0);
@@ -25,6 +27,8 @@ export function EditBillModal({ bill, onClose, onSuccess }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setIsSaving(true);
     setError('');
 
@@ -43,8 +47,9 @@ export function EditBillModal({ bill, onClose, onSuccess }) {
         onSuccess();
       }, 1000);
     } catch (err) {
-      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to update bill');
+      setError(getErrorMessage(err, 'Failed to update bill'));
     } finally {
+      submitLockRef.current = false;
       setIsSaving(false);
     }
   }

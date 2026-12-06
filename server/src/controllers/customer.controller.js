@@ -66,13 +66,14 @@ export const customerController = {
 
   async collectDue(req, res, next) {
     try {
-      const { amountPaise, mode, refNo } = req.body;
+      const { amountPaise, mode, refNo, idempotencyKey } = req.body;
       const result = await dueService.collectDue(
         {
           customerId: req.params.id,
           amountPaise: Number(amountPaise),
           mode,
           refNo,
+          idempotencyKey,
         },
         req.user
       );

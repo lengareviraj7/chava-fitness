@@ -35,6 +35,7 @@ import { productsApi, categoriesApi } from '../api/products.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../utils/money.js';
+import { getErrorMessage, createIdempotencyKey } from '../utils/getErrorMessage.js';
 import { toAsciiDigits } from '../utils/toAsciiDigits.js';
 import { ReturnModal } from '../components/billing/ReturnModal.jsx';
 import { UdhariTab } from '../components/billing/UdhariTab.jsx';
@@ -169,6 +170,11 @@ export function BillingPage() {
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [copiedBillMsg, setCopiedBillMsg] = useState(false);
+
+  // Synchronous double-tap locks + stable idempotency key per cart session
+  const checkoutLockRef = useRef(false);
+  const customerSaveLockRef = useRef(false);
+  const checkoutIdemKeyRef = useRef(createIdempotencyKey('pos'));
 
   // Success / Receipt State
   const [completedBill, setCompletedBill] = useState(null);
@@ -448,6 +454,8 @@ export function BillingPage() {
 
     if (!valid) return;
 
+    if (customerSaveLockRef.current) return;
+    customerSaveLockRef.current = true;
     setIsSavingCustomer(true);
     setDuplicateConflict(null);
 
@@ -470,15 +478,18 @@ export function BillingPage() {
       if (err.response?.status === 409 && err.response?.data?.error?.existingCustomer) {
         setDuplicateConflict(err.response.data.error.existingCustomer);
       } else {
-        alert(err.response?.data?.error?.message || 'Failed to create customer');
+        alert(getErrorMessage(err, 'Failed to create customer'));
       }
     } finally {
+      customerSaveLockRef.current = false;
       setIsSavingCustomer(false);
     }
   }
 
   // Checkout Execution
   async function handleCheckout() {
+    if (checkoutLockRef.current) return;
+    checkoutLockRef.current = true;
     setCheckingOut(true);
     setCheckoutError('');
 
@@ -489,6 +500,7 @@ export function BillingPage() {
 
       if (duePaise > 0 && !selectedCustomer && (!newCustomerForm.name || !newCustomerForm.phone)) {
         setCheckoutError('Customer name and 10-digit mobile number are required for Udhari / credit sales.');
+        checkoutLockRef.current = false;
         setCheckingOut(false);
         return;
       }
@@ -525,12 +537,14 @@ export function BillingPage() {
             : null,
         payments,
         approvalPin: approvalPin || null,
-        idempotencyKey: 'pos-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        idempotencyKey: checkoutIdemKeyRef.current,
       };
 
       const res = await billingApi.checkout(payload);
       setCompletedBill(res.data.data.bill);
       setShowPaymentModal(false);
+      // Rotate idempotency key ONLY after a successful checkout
+      checkoutIdemKeyRef.current = createIdempotencyKey('pos');
       // Reset cart and customer form
       setCartItems([]);
       setSelectedCustomer(null);
@@ -541,8 +555,9 @@ export function BillingPage() {
       setApprovalPin('');
       fetchUdhariCount();
     } catch (err) {
-      setCheckoutError(err.response?.data?.error?.message || err.response?.data?.error || 'Checkout failed');
+      setCheckoutError(getErrorMessage(err, 'Checkout failed'));
     } finally {
+      checkoutLockRef.current = false;
       setCheckingOut(false);
     }
   }

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { X, CheckCircle, AlertCircle, Printer, ArrowLeft } from 'lucide-react';
 import { returnsApi } from '../../api/returns.js';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../../utils/money.js';
+import { getErrorMessage, createIdempotencyKey } from '../../utils/getErrorMessage.js';
 
 export function ReturnModal({ bill, user, onClose, onSuccess }) {
   const isOwner = user?.role === 'owner';
@@ -31,6 +32,8 @@ export function ReturnModal({ bill, user, onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [creditNoteResult, setCreditNoteResult] = useState(null);
+  const submitLockRef = useRef(false);
+  const idemKeyRef = useRef(createIdempotencyKey('ret'));
 
   // Compute total estimate
   const selectedLines = Object.entries(returnConfig)
@@ -50,6 +53,7 @@ export function ReturnModal({ bill, user, onClose, onSuccess }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submitLockRef.current) return;
     if (selectedLines.length === 0) {
       setError('Please select at least 1 item quantity to return');
       return;
@@ -59,6 +63,7 @@ export function ReturnModal({ bill, user, onClose, onSuccess }) {
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
     setError('');
 
@@ -72,12 +77,14 @@ export function ReturnModal({ bill, user, onClose, onSuccess }) {
         reason,
         note,
         ownerPin: requiresOwnerPin ? ownerPin : undefined,
+        idempotencyKey: idemKeyRef.current,
       });
 
       setCreditNoteResult(res.data.data.creditNote);
     } catch (err) {
-      setError(err.response?.data?.error?.message || 'Return processing failed');
+      setError(getErrorMessage(err, 'Return processing failed'));
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   }
