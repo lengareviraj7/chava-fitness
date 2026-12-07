@@ -2,12 +2,28 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Search, Package, Edit2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp, X, Truck } from 'lucide-react';
-import { productsApi, categoriesApi } from '../api/products.js';
+import { productsApi, categoriesApi, brandsApi } from '../api/products.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { CreatableSelectField } from '../components/ui/CreatableSelectField.jsx';
+import { QuickSizePicker, toggleVariantSizeList } from '../components/stock/QuickSizePicker.jsx';
 import { formatINR, rupeesToPaise, paiseToRupees } from '../utils/money.js';
 
+function makeProductVariantRow(size = '') {
+  return {
+    flavour: '',
+    size,
+    sku: '',
+    barcode: '',
+    mrp: '',
+    sellingPrice: '',
+    purchasePrice: '',
+    stock: 0,
+    minStockLevel: 3,
+  };
+}
+
 // ---- Product Form Modal ----
-function ProductForm({ product, categories, onSave, onClose, onCategoryCreated }) {
+function ProductForm({ product, categories, brands = [], onSave, onClose, onCategoryCreated, onBrandCreated }) {
   const isEdit = !!product;
   const navigate = useNavigate();
   const [form, setForm] = useState(() =>
@@ -35,9 +51,6 @@ function ProductForm({ product, categories, onSave, onClose, onCategoryCreated }
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [showAddCategory, setShowAddCategory] = useState(false);
-  const [newCatName, setNewCatName] = useState('');
-  const [catCreating, setCatCreating] = useState(false);
 
   useEffect(() => {
     if (!form.category && categories.length > 0) {
@@ -45,35 +58,36 @@ function ProductForm({ product, categories, onSave, onClose, onCategoryCreated }
     }
   }, [categories, form.category]);
 
-  async function handleCreateCategory() {
-    if (!newCatName.trim()) return;
-    setCatCreating(true);
-    try {
-      const res = await categoriesApi.create({ name: newCatName.trim() });
-      const newCat = res.data.data.category;
-      if (onCategoryCreated) {
-        onCategoryCreated(newCat);
-      }
-      setField('category', newCat._id);
-      setNewCatName('');
-      setShowAddCategory(false);
-    } catch (err) {
-      setError(err.response?.data?.error?.message || 'Failed to create category');
-    } finally {
-      setCatCreating(false);
-    }
-  }
-
   function setField(key, val) { setForm((f) => ({ ...f, [key]: val })); }
   function setVariant(i, key, val) {
     setForm((f) => {
       const variants = [...f.variants];
-      variants[i] = { ...variants[i], [key]: val };
+      const cur = { ...variants[i], [key]: val };
+      if (key === 'mrp' && (!cur.sellingPrice || cur.sellingPrice === variants[i].mrp)) {
+        cur.sellingPrice = val;
+      }
+      variants[i] = cur;
       return { ...f, variants };
     });
   }
-  function addVariant() {
-    setForm((f) => ({ ...f, variants: [...f.variants, { flavour: '', size: '', sku: '', barcode: '', mrp: '', sellingPrice: '', purchasePrice: '', stock: 0, minStockLevel: 3 }] }));
+  function addVariant(size = '') {
+    setForm((f) => ({ ...f, variants: [...f.variants, makeProductVariantRow(typeof size === 'string' ? size : '')] }));
+  }
+  function removeVariant(i) {
+    setForm((f) => ({ ...f, variants: f.variants.filter((_, idx) => idx !== i) }));
+  }
+  function handleToggleQuickSize(size) {
+    setForm((f) => ({
+      ...f,
+      variants: toggleVariantSizeList(f.variants, size, makeProductVariantRow),
+    }));
+  }
+  function handleAddCustomSize(size) {
+    setForm((f) => {
+      const exists = f.variants.some((v) => v.size?.trim().toLowerCase() === size.trim().toLowerCase());
+      if (exists) return f;
+      return { ...f, variants: toggleVariantSizeList(f.variants, size, makeProductVariantRow) };
+    });
   }
   function handleSaveAndReceiveStock(e) {
     e.preventDefault();
@@ -185,71 +199,65 @@ function ProductForm({ product, categories, onSave, onClose, onCategoryCreated }
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[
-              { label: 'Product Name', key: 'name', placeholder: 'e.g. Whey Protein Isolate' },
-              { label: 'Brand', key: 'brand', placeholder: 'e.g. MuscleBlaze' },
-            ].map(({ label, key, placeholder }) => (
-              <div key={key}>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">{label}</label>
-                <input
-                  value={form[key]} onChange={(e) => setField(key, e.target.value)}
-                  placeholder={placeholder} required
-                  className="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-sm text-text placeholder:text-muted/40 focus:outline-none focus:border-primary"
-                />
-              </div>
-            ))}
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider">Category</label>
-                <button
-                  type="button"
-                  onClick={() => setShowAddCategory((v) => !v)}
-                  className="text-xs text-primary font-semibold flex items-center gap-1 hover:underline"
-                >
-                  <Plus className="w-3.5 h-3.5" /> {showAddCategory ? 'Cancel' : 'New Category'}
-                </button>
-              </div>
-
-              {showAddCategory && (
-                <div className="flex gap-2 mb-2">
-                  <input
-                    value={newCatName}
-                    onChange={(e) => setNewCatName(e.target.value)}
-                    placeholder="New category name..."
-                    autoFocus
-                    className="flex-1 bg-bg border border-border rounded-xl px-3 py-2 text-sm text-text focus:outline-none focus:border-primary"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleCreateCategory();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={catCreating || !newCatName.trim()}
-                    onClick={handleCreateCategory}
-                    className="bg-primary text-primary-ink font-bold px-3 py-2 rounded-xl text-xs hover:brightness-110 disabled:opacity-50"
-                  >
-                    {catCreating ? 'Adding...' : 'Add'}
-                  </button>
-                </div>
-              )}
-
-              <select
-                value={form.category}
-                onChange={(e) => setField('category', e.target.value)}
+              <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+                Product Name <span className="text-red-400">*</span>
+              </label>
+              <input
+                value={form.name}
+                onChange={(e) => setField('name', e.target.value)}
+                placeholder="e.g. Whey Protein Isolate"
                 required
-                className="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-sm text-text focus:outline-none focus:border-primary"
-              >
-                {categories.length === 0 && (
-                  <option value="">-- No Categories (Click "+ New Category" above) --</option>
-                )}
-                {categories.map((c) => (
-                  <option key={c._id} value={c._id}>{c.name}</option>
-                ))}
-              </select>
+                className="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-sm text-text placeholder:text-muted/40 focus:outline-none focus:border-primary"
+              />
             </div>
+
+            <CreatableSelectField
+              label="Brand"
+              required
+              value={form.brand}
+              onChange={(val) => setField('brand', val)}
+              options={brands.map((b) =>
+                typeof b === 'string' ? { value: b, label: b } : { value: b.name, label: b.name }
+              )}
+              placeholder="Select Brand..."
+              createLabel="New Brand"
+              createPlaceholder="e.g. MuscleBlaze"
+              labelClassName="block text-xs font-semibold text-muted uppercase tracking-wider mb-1"
+              selectClassName="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-sm text-text focus:outline-none focus:border-primary"
+              onCreate={async (brandName) => {
+                const res = await brandsApi.create({ name: brandName });
+                const created = res.data?.data?.brand;
+                if (created) {
+                  onBrandCreated?.(created);
+                  return created.name;
+                }
+                return brandName;
+              }}
+            />
+
+            <CreatableSelectField
+              label="Category"
+              required
+              value={form.category}
+              onChange={(val) => setField('category', val)}
+              options={categories.map((c) => ({ value: c._id, label: c.name }))}
+              placeholder="Select Category..."
+              createLabel="New Category"
+              createPlaceholder="New category name..."
+              labelClassName="block text-xs font-semibold text-muted uppercase tracking-wider mb-1"
+              selectClassName="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-sm text-text focus:outline-none focus:border-primary"
+              onCreate={async (catName) => {
+                const res = await categoriesApi.create({ name: catName });
+                const newCat = res.data?.data?.category;
+                if (newCat) {
+                  onCategoryCreated?.(newCat);
+                  return newCat._id;
+                }
+                return '';
+              }}
+            />
+
             <div>
               <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">GST Rate</label>
               <select value={form.gstRate} onChange={(e) => setField('gstRate', Number(e.target.value))}
@@ -265,18 +273,30 @@ function ProductForm({ product, categories, onSave, onClose, onCategoryCreated }
           </div>
 
           {/* Variants */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-muted uppercase tracking-wider">Variants</span>
-              <button type="button" onClick={addVariant}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-muted uppercase tracking-wider">Variants ({form.variants.length})</span>
+              <button type="button" onClick={() => addVariant('')}
                 className="text-xs text-primary font-semibold flex items-center gap-1 hover:underline">
                 <Plus className="w-3.5 h-3.5" /> Add Variant
               </button>
             </div>
+            <QuickSizePicker
+              selectedSizes={form.variants.map((v) => v.size).filter(Boolean)}
+              onToggleSize={handleToggleQuickSize}
+              onAddCustomSize={handleAddCustomSize}
+            />
             {form.variants.map((v, i) => (
-              <div key={i} className="bg-surface border border-border rounded-xl p-4 mb-3 space-y-3">
+              <div key={i} className="bg-surface border border-border rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-muted">Variant {i + 1}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-muted">Variant {i + 1}</span>
+                    {v.size && (
+                      <span className="bg-primary/20 text-primary text-[10px] font-extrabold px-2 py-0.5 rounded-full border border-primary/30">
+                        {v.size}
+                      </span>
+                    )}
+                  </div>
                   {form.variants.length > 1 && (
                     <button type="button" onClick={() => removeVariant(i)} className="text-danger/70 hover:text-danger">
                       <X className="w-4 h-4" />
@@ -284,22 +304,28 @@ function ProductForm({ product, categories, onSave, onClose, onCategoryCreated }
                   )}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">Size / Pack</label>
+                    <input value={v.size || ''} onChange={(e) => setVariant(i, 'size', e.target.value)}
+                      placeholder="1 kg"
+                      className="w-full bg-bg border border-border rounded-lg px-2.5 py-2 text-sm text-text placeholder:text-muted/40 focus:outline-none focus:border-primary" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">Flavour (Optional)</label>
+                    <input value={v.flavour || ''} onChange={(e) => setVariant(i, 'flavour', e.target.value)}
+                      placeholder="Chocolate"
+                      className="w-full bg-bg border border-border rounded-lg px-2.5 py-2 text-sm text-text placeholder:text-muted/40 focus:outline-none focus:border-primary" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">SKU (Auto if blank)</label>
+                    <input value={v.sku || ''} onChange={(e) => setVariant(i, 'sku', e.target.value)}
+                      placeholder="Auto-generated"
+                      className="w-full bg-bg border border-border rounded-lg px-2.5 py-2 text-sm text-text placeholder:text-muted/40 focus:outline-none focus:border-primary" />
+                  </div>
                   {[
-                    { label: 'Flavour', key: 'flavour', placeholder: 'Chocolate' },
-                    { label: 'Size', key: 'size', placeholder: '1 kg' },
-                    { label: 'SKU', key: 'sku', placeholder: 'MB-WPI-CHO-1KG' },
-                  ].map(({ label, key, placeholder }) => (
-                    <div key={key}>
-                      <label className="block text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">{label}</label>
-                      <input value={v[key] || ''} onChange={(e) => setVariant(i, key, e.target.value)}
-                        placeholder={placeholder} required={key !== 'barcode'}
-                        className="w-full bg-bg border border-border rounded-lg px-2.5 py-2 text-sm text-text placeholder:text-muted/40 focus:outline-none focus:border-primary" />
-                    </div>
-                  ))}
-                  {[
-                    { label: 'MRP (₹)', key: 'mrp' },
-                    { label: 'Selling Price (₹)', key: 'sellingPrice' },
                     { label: 'Purchase Price (₹)', key: 'purchasePrice' },
+                    { label: 'Selling Price (₹)', key: 'sellingPrice' },
+                    { label: 'MRP (₹)', key: 'mrp' },
                   ].map(({ label, key }) => (
                     <div key={key}>
                       <label className="block text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">{label}</label>
@@ -474,6 +500,7 @@ export function ProductsPage() {
   const { isOwner } = useAuth();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedCat, setSelectedCat] = useState('');
@@ -485,12 +512,14 @@ export function ProductsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [prodRes, catRes] = await Promise.all([
+      const [prodRes, catRes, brandRes] = await Promise.all([
         productsApi.list({ search, category: selectedCat, isActive: 'all' }),
         categoriesApi.list(),
+        brandsApi.list(),
       ]);
       setProducts(prodRes.data.data.products);
       setCategories(catRes.data.data.categories);
+      setBrands(brandRes.data?.data?.brands || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -654,9 +683,23 @@ export function ProductsPage() {
         <ProductForm
           product={editProduct}
           categories={categories}
+          brands={brands}
           onSave={() => { setShowForm(false); setEditProduct(null); load(); }}
           onClose={() => { setShowForm(false); setEditProduct(null); }}
-          onCategoryCreated={(newCat) => setCategories((prev) => [...prev, newCat])}
+          onCategoryCreated={(newCat) =>
+            setCategories((prev) =>
+              prev.some((c) => c._id === newCat._id)
+                ? prev
+                : [...prev, newCat].sort((a, b) => a.name.localeCompare(b.name))
+            )
+          }
+          onBrandCreated={(newBrand) =>
+            setBrands((prev) =>
+              prev.some((b) => b._id === newBrand._id)
+                ? prev
+                : [...prev, newBrand].sort((a, b) => a.name.localeCompare(b.name))
+            )
+          }
         />
       )}
 

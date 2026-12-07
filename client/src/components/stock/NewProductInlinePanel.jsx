@@ -1,11 +1,28 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Trash2, AlertTriangle, Check, X, ShieldAlert, Sparkles, Layers } from 'lucide-react';
-import { productsApi } from '../../api/products.js';
+import { productsApi, categoriesApi, brandsApi } from '../../api/products.js';
 import { MonthYearPicker } from './MonthYearPicker.jsx';
+import { CreatableSelectField } from '../ui/CreatableSelectField.jsx';
+import { QuickSizePicker, toggleVariantSizeList } from './QuickSizePicker.jsx';
 import { formatINR, rupeesToPaise } from '../../utils/money.js';
 
 const GST_RATES = [0, 5, 12, 18, 28];
+
+function makeVariantRow(size = '', seed = 0) {
+  return {
+    tempVariantId: `var_${Date.now()}_${seed}_${Math.random().toString(36).slice(2, 6)}`,
+    flavour: '',
+    size,
+    barcode: '',
+    mrp: '',
+    sellingPrice: '',
+    qty: 1,
+    unitCostRupees: '',
+    batchNo: '',
+    expiryMonth: '',
+  };
+}
 
 export function NewProductInlinePanel({
   initialData = {},
@@ -14,6 +31,8 @@ export function NewProductInlinePanel({
   onSave,
   onClose,
   onSwitchToExisting,
+  onBrandCreated,
+  onCategoryCreated,
 }) {
   // Product state
   const [name, setName] = useState(initialData.name || '');
@@ -90,22 +109,27 @@ export function NewProductInlinePanel({
     };
   }, [name, brand, categoryId]);
 
-  function handleAddVariantRow() {
+  function handleAddVariantRow(size = '') {
     setVariants((prev) => [
       ...prev,
-      {
-        tempVariantId: `var_${Date.now()}_${prev.length}`,
-        flavour: '',
-        size: '',
-        barcode: '',
-        mrp: '',
-        sellingPrice: '',
-        qty: 1,
-        unitCostRupees: '',
-        batchNo: '',
-        expiryMonth: '',
-      },
+      makeVariantRow(typeof size === 'string' ? size : '', prev.length),
     ]);
+  }
+
+  function handleToggleQuickSize(size) {
+    setVariants((prev) =>
+      toggleVariantSizeList(prev, size, (sz) => makeVariantRow(sz, prev.length))
+    );
+  }
+
+  function handleAddCustomSize(size) {
+    setVariants((prev) => {
+      const exists = prev.some(
+        (v) => v.size?.trim().toLowerCase() === size.trim().toLowerCase()
+      );
+      if (exists) return prev;
+      return toggleVariantSizeList(prev, size, (sz) => makeVariantRow(sz, prev.length));
+    });
   }
 
   function handleRemoveVariantRow(idx) {
@@ -316,41 +340,49 @@ export function NewProductInlinePanel({
               </div>
 
               <div>
-                <label className="block text-muted font-semibold mb-1">
-                  Brand <span className="text-red-400">*</span>
-                </label>
-                <input
+                <CreatableSelectField
+                  label="Brand"
                   required
-                  list="brands-datalist"
                   value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  placeholder="e.g. Optimum Nutrition"
-                  className="w-full bg-bg border border-border rounded-xl px-3 py-2 text-base sm:text-xs text-text placeholder:text-muted/40 focus:outline-none focus:border-primary"
+                  onChange={setBrand}
+                  options={brands.map((b) =>
+                    typeof b === 'string' ? { value: b, label: b } : { value: b.name, label: b.name }
+                  )}
+                  placeholder="Select Brand..."
+                  createLabel="New Brand"
+                  createPlaceholder="e.g. Optimum Nutrition"
+                  onCreate={async (brandName) => {
+                    const res = await brandsApi.create({ name: brandName });
+                    const created = res.data?.data?.brand;
+                    if (created) {
+                      onBrandCreated?.(created);
+                      return created.name;
+                    }
+                    return brandName;
+                  }}
                 />
-                <datalist id="brands-datalist">
-                  {brands.map((b) => (
-                    <option key={b} value={b} />
-                  ))}
-                </datalist>
               </div>
 
               <div>
-                <label className="block text-muted font-semibold mb-1">
-                  Category <span className="text-red-400">*</span>
-                </label>
-                <select
+                <CreatableSelectField
+                  label="Category"
                   required
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="w-full bg-bg border border-border rounded-xl px-3 py-2 text-base sm:text-xs text-text focus:outline-none focus:border-primary"
-                >
-                  <option value="">Select Category...</option>
-                  {categories.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCategoryId}
+                  options={categories.map((c) => ({ value: c._id, label: c.name }))}
+                  placeholder="Select Category..."
+                  createLabel="New Category"
+                  createPlaceholder="e.g. Whey Protein"
+                  onCreate={async (catName) => {
+                    const res = await categoriesApi.create({ name: catName });
+                    const created = res.data?.data?.category;
+                    if (created) {
+                      onCategoryCreated?.(created);
+                      return created._id;
+                    }
+                    return '';
+                  }}
+                />
               </div>
 
               <div>
@@ -423,19 +455,25 @@ export function NewProductInlinePanel({
 
           {/* Variants and Inward Lines */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5" />
-                2. Flavours, Sizes &amp; Inward Stock ({variants.length})
+                2. Pack Sizes, Pricing &amp; Inward Stock ({variants.length})
               </span>
               <button
                 type="button"
-                onClick={handleAddVariantRow}
+                onClick={() => handleAddVariantRow('')}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-bold text-xs hover:bg-primary/20 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Flavour / Size
               </button>
             </div>
+
+            <QuickSizePicker
+              selectedSizes={variants.map((v) => v.size).filter(Boolean)}
+              onToggleSize={handleToggleQuickSize}
+              onAddCustomSize={handleAddCustomSize}
+            />
 
             {variants.map((v, idx) => {
               const costExcl = parseFloat(v.unitCostRupees) || 0;
@@ -453,9 +491,16 @@ export function NewProductInlinePanel({
                   className="bg-surface border border-border rounded-2xl p-4 space-y-3 relative group"
                 >
                   <div className="flex items-center justify-between pb-2 border-b border-border/50">
-                    <span className="font-bold text-text text-xs">
-                      Variant {idx + 1}: {v.flavour || v.size ? `${v.flavour} ${v.size}`.trim() : 'Standard'}
-                    </span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-text text-xs truncate">
+                        Variant {idx + 1}: {v.flavour || v.size ? `${v.flavour} ${v.size}`.trim() : 'Standard'}
+                      </span>
+                      {v.size && (
+                        <span className="bg-primary/20 text-primary text-[10px] font-extrabold px-2 py-0.5 rounded-full border border-primary/30 shrink-0">
+                          {v.size}
+                        </span>
+                      )}
+                    </div>
                     {variants.length > 1 && (
                       <button
                         type="button"
@@ -471,20 +516,20 @@ export function NewProductInlinePanel({
                   {/* Variant Specifications */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
+                      <label className="block text-muted text-[10px] mb-0.5 font-semibold">Size / Pack</label>
+                      <input
+                        value={v.size}
+                        onChange={(e) => handleVariantChange(idx, 'size', e.target.value)}
+                        placeholder="e.g. 500g, 1kg, 2kg"
+                        className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text font-semibold focus:outline-none focus:border-primary"
+                      />
+                    </div>
+                    <div>
                       <label className="block text-muted text-[10px] mb-0.5">Flavour (Optional)</label>
                       <input
                         value={v.flavour}
                         onChange={(e) => handleVariantChange(idx, 'flavour', e.target.value)}
                         placeholder="e.g. Double Rich Chocolate"
-                        className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text focus:outline-none focus:border-primary"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-muted text-[10px] mb-0.5">Size / Pack (Optional)</label>
-                      <input
-                        value={v.size}
-                        onChange={(e) => handleVariantChange(idx, 'size', e.target.value)}
-                        placeholder="e.g. 2 kg or 5 lbs"
                         className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text focus:outline-none focus:border-primary"
                       />
                     </div>
@@ -502,15 +547,17 @@ export function NewProductInlinePanel({
                   {/* Pricing & Stock Inward Inputs */}
                   <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1 items-start">
                     <div>
-                      <label className="block text-muted text-[10px] mb-0.5">MRP (₹) *</label>
+                      <label className="block text-primary text-[10px] mb-0.5 font-bold">
+                        Purchase Price (₹) *
+                      </label>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         required
-                        value={v.mrp}
-                        onChange={(e) => handleVariantChange(idx, 'mrp', e.target.value)}
-                        placeholder="4500"
+                        value={v.unitCostRupees}
+                        onChange={(e) => handleVariantChange(idx, 'unitCostRupees', e.target.value)}
+                        placeholder="2800"
                         className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text focus:outline-none focus:border-primary font-mono"
                       />
                     </div>
@@ -532,6 +579,20 @@ export function NewProductInlinePanel({
                     </div>
 
                     <div>
+                      <label className="block text-muted text-[10px] mb-0.5">MRP (₹) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        required
+                        value={v.mrp}
+                        onChange={(e) => handleVariantChange(idx, 'mrp', e.target.value)}
+                        placeholder="4500"
+                        className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text focus:outline-none focus:border-primary font-mono"
+                      />
+                    </div>
+
+                    <div>
                       <label className="block text-muted text-[10px] mb-0.5">Qty *</label>
                       <input
                         type="number"
@@ -540,22 +601,6 @@ export function NewProductInlinePanel({
                         placeholder="10"
                         value={v.qty}
                         onChange={(e) => handleVariantChange(idx, 'qty', e.target.value)}
-                        className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text focus:outline-none focus:border-primary font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-muted text-[10px] mb-0.5 font-bold text-primary">
-                        Purchase Price (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        required
-                        value={v.unitCostRupees}
-                        onChange={(e) => handleVariantChange(idx, 'unitCostRupees', e.target.value)}
-                        placeholder="2800"
                         className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-text focus:outline-none focus:border-primary font-mono"
                       />
                     </div>

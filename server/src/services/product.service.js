@@ -1,8 +1,9 @@
 import { Category } from '../models/Category.js';
-import { Brand } from '../models/Brand.js';
-import { Product } from '../models/Product.js';
 import { StockBatch } from '../models/StockBatch.js';
+import { Product } from '../models/Product.js';
+import { brandService } from './brand.service.js';
 import { normalizeDupKey } from '../utils/dupKey.js';
+import { generateSku } from '../utils/sku.js';
 
 export const sanitizeProductForUser = (productDoc, userRole) => {
   const prod = productDoc.toObject ? productDoc.toObject() : JSON.parse(JSON.stringify(productDoc));
@@ -107,21 +108,40 @@ export const productService = {
 
     // Auto sync brand if new
     if (data.brand) {
-      await Brand.findOneAndUpdate(
-        { name: data.brand.trim() },
-        { name: data.brand.trim() },
-        { upsert: true, new: true }
-      );
+      await brandService.upsertActiveByName(data.brand);
     }
 
-    // Check variant sellingPrice <= mrp
+    // Check variant sellingPrice <= mrp and ensure SKUs exist
+    const seenSkus = new Set();
+    const preparedVariants = [];
     for (const v of data.variants) {
       if (v.sellingPrice > v.mrp) {
         throw new Error(`Variant ${v.flavour} (${v.size}) selling price cannot exceed MRP.`);
       }
+      let sku = v.sku?.trim();
+      if (!sku) {
+        const baseSku = generateSku({
+          brand: data.brand,
+          name: data.name,
+          flavour: v.flavour,
+          size: v.size,
+        });
+        sku = baseSku;
+        let counter = 1;
+        while (seenSkus.has(sku) || (await Product.exists({ 'variants.sku': sku }))) {
+          sku = `${baseSku}-${counter++}`;
+        }
+      }
+      seenSkus.add(sku);
+      preparedVariants.push({
+        ...v,
+        flavour: v.flavour?.trim() || 'Standard',
+        size: v.size?.trim() || 'Standard',
+        sku,
+      });
     }
 
-    const product = await Product.create(data);
+    const product = await Product.create({ ...data, variants: preparedVariants });
 
     // Sync initial stock into StockBatch so POS and inventory reflect it immediately
     for (const v of product.variants) {
@@ -144,19 +164,39 @@ export const productService = {
 
   async update(id, data) {
     if (data.variants && Array.isArray(data.variants)) {
-      for (const v of data.variants) {
-        if (v.sellingPrice > v.mrp) {
-          throw new Error(`Variant ${v.flavour} (${v.size}) selling price cannot exceed MRP.`);
-        }
-      }
+      const seenSkus = new Set();
+      data.variants = await Promise.all(
+        data.variants.map(async (v) => {
+          if (v.sellingPrice > v.mrp) {
+            throw new Error(`Variant ${v.flavour} (${v.size}) selling price cannot exceed MRP.`);
+          }
+          let sku = v.sku?.trim();
+          if (!sku) {
+            const baseSku = generateSku({
+              brand: data.brand,
+              name: data.name,
+              flavour: v.flavour,
+              size: v.size,
+            });
+            sku = baseSku;
+            let counter = 1;
+            while (seenSkus.has(sku) || (await Product.exists({ _id: { $ne: id }, 'variants.sku': sku }))) {
+              sku = `${baseSku}-${counter++}`;
+            }
+          }
+          seenSkus.add(sku);
+          return {
+            ...v,
+            flavour: v.flavour?.trim() || 'Standard',
+            size: v.size?.trim() || 'Standard',
+            sku,
+          };
+        })
+      );
     }
 
     if (data.brand) {
-      await Brand.findOneAndUpdate(
-        { name: data.brand.trim() },
-        { name: data.brand.trim() },
-        { upsert: true, new: true }
-      );
+      await brandService.upsertActiveByName(data.brand);
     }
 
     const updated = await Product.findByIdAndUpdate(id, data, { new: true, runValidators: true }).populate('category', 'name');

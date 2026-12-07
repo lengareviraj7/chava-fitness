@@ -4,7 +4,7 @@ import { Product } from '../models/Product.js';
 import { StockBatch } from '../models/StockBatch.js';
 import { StockMovement } from '../models/StockMovement.js';
 import { SupplierPayment } from '../models/SupplierPayment.js';
-import { Brand } from '../models/Brand.js';
+import { brandService } from './brand.service.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { nextSeq, getFinancialYear } from '../models/Counter.js';
 import { normalizeDupKey } from '../utils/dupKey.js';
@@ -286,11 +286,7 @@ export const purchaseService = {
         }
 
         // Auto-upsert brand
-        await Brand.findOneAndUpdate(
-          { name: np.brand.trim() },
-          { name: np.brand.trim() },
-          { upsert: true, new: true, ...(session ? { session } : {}) }
-        );
+        await brandService.upsertActiveByName(np.brand, session);
 
         const newProd = new Product({
           name: np.name.trim(),

@@ -187,8 +187,10 @@ export function StockPage() {
 
   useEffect(() => {
     if (activeTab === 'stock') loadStock();
-    else if (activeTab === 'purchases') loadPurchases();
-    else if (activeTab === 'suppliers') loadSuppliers();
+    else if (activeTab === 'purchases') {
+      loadPurchases();
+      loadSuppliers();
+    } else if (activeTab === 'suppliers') loadSuppliers();
   }, [activeTab, loadStock, loadPurchases, loadSuppliers]);
 
   // Drawer batch & movements fetch
@@ -954,6 +956,18 @@ export function StockPage() {
           products={productsCache}
           categories={categoriesCache}
           brands={brandsCache}
+          onBrandCreated={(newBrand) => {
+            setBrandsCache((prev) => {
+              if (prev.some((b) => (b._id || b) === (newBrand._id || newBrand))) return prev;
+              return [...prev, newBrand].sort((a, b) => (a.name || a).localeCompare(b.name || b));
+            });
+          }}
+          onCategoryCreated={(newCat) => {
+            setCategoriesCache((prev) => {
+              if (prev.some((c) => c._id === newCat._id)) return prev;
+              return [...prev, newCat].sort((a, b) => a.name.localeCompare(b.name));
+            });
+          }}
           onClose={() => setShowNewPurchase(false)}
           onSuccess={() => {
             setShowNewPurchase(false);
@@ -1909,6 +1923,8 @@ function NewPurchaseModal({
   products = [],
   categories = [],
   brands = [],
+  onBrandCreated,
+  onCategoryCreated,
   onClose,
   onSuccess,
   onAddSupplier,
@@ -2252,11 +2268,12 @@ function NewPurchaseModal({
     setShowNewProductModal(false);
   }
 
-  // Callback from NewVariantInlinePanel
-  function handleNewVariantSaved(variantData) {
-    setNewVariants((prev) => [...prev, variantData]);
+  // Callback from NewVariantInlinePanel (supports single or multiple new variants)
+  function handleNewVariantSaved(savedInput) {
+    const list = Array.isArray(savedInput) ? savedInput : [savedInput];
+    setNewVariants((prev) => [...prev, ...list]);
 
-    const newLine = {
+    const addedLines = list.map((variantData) => ({
       productId: variantData.productId,
       variantId: null,
       tempProductId: null,
@@ -2276,10 +2293,34 @@ function NewPurchaseModal({
       gstRate: variantData.gstRate,
       batchNo: variantData.batchNo,
       expiryMonth: variantData.expiryMonth,
-    };
+    }));
 
-    setItems((prev) => [...prev, newLine]);
+    setItems((prev) => [...prev, ...addedLines]);
     setNewVariantTargetProduct(null);
+  }
+
+  // Quick-add one or more remaining existing variants of a product
+  function handleQuickAddVariants(prod, variantsToAdd) {
+    const newLines = variantsToAdd.map((v) => ({
+      productId: prod._id,
+      variantId: v._id,
+      tempProductId: null,
+      tempVariantId: null,
+      productName: prod.name,
+      brand: prod.brand,
+      variantLabel: `${v.flavour || ''} ${v.size || ''}`.trim() || 'Standard',
+      flavour: v.flavour || '',
+      size: v.size || '',
+      barcode: v.barcode || '',
+      isNewProduct: false,
+      isNewVariant: false,
+      qty: 1,
+      unitCostRupees: v.purchasePrice ? paiseToRupees(v.purchasePrice) : '',
+      gstRate: prod.gstRate ?? 0,
+      batchNo: '',
+      expiryMonth: '',
+    }));
+    setItems((prev) => [...prev, ...newLines]);
   }
 
   // Totals calculations
@@ -2625,44 +2666,85 @@ function NewPurchaseModal({
                           </span>
                         </div>
                       ) : (
-                        <select
-                          required
-                          value={it.variantId}
-                          onChange={(e) => {
-                            if (e.target.value === '__NEW_VARIANT__') {
-                              if (prod) setNewVariantTargetProduct(prod);
-                            } else {
-                              const foundVar = prod?.variants?.find((v) => v._id === e.target.value);
-                              setItems((prev) => {
-                                const copy = [...prev];
-                                copy[idx] = {
-                                  ...copy[idx],
-                                  variantId: e.target.value,
-                                  variantLabel: foundVar
-                                    ? `${foundVar.flavour || ''} ${foundVar.size || ''}`.trim() || 'Standard'
-                                    : 'Standard',
-                                  flavour: foundVar?.flavour || '',
-                                  size: foundVar?.size || '',
-                                  barcode: foundVar?.barcode || '',
-                                  unitCostRupees: foundVar?.purchasePrice
-                                    ? paiseToRupees(foundVar.purchasePrice)
-                                    : copy[idx].unitCostRupees,
-                                };
-                                return copy;
-                              });
-                            }
-                          }}
-                          className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-xs text-text focus:outline-none focus:border-primary"
-                        >
-                          {prod?.variants?.map((v) => (
-                            <option key={v._id} value={v._id}>
-                              {v.flavour} ({v.size}) • SKU: {v.sku}
+                        <>
+                          <select
+                            required
+                            value={it.variantId}
+                            onChange={(e) => {
+                              if (e.target.value === '__NEW_VARIANT__') {
+                                if (prod) setNewVariantTargetProduct(prod);
+                              } else {
+                                const foundVar = prod?.variants?.find((v) => v._id === e.target.value);
+                                setItems((prev) => {
+                                  const copy = [...prev];
+                                  copy[idx] = {
+                                    ...copy[idx],
+                                    variantId: e.target.value,
+                                    variantLabel: foundVar
+                                      ? `${foundVar.flavour || ''} ${foundVar.size || ''}`.trim() || 'Standard'
+                                      : 'Standard',
+                                    flavour: foundVar?.flavour || '',
+                                    size: foundVar?.size || '',
+                                    barcode: foundVar?.barcode || '',
+                                    unitCostRupees: foundVar?.purchasePrice
+                                      ? paiseToRupees(foundVar.purchasePrice)
+                                      : copy[idx].unitCostRupees,
+                                  };
+                                  return copy;
+                                });
+                              }
+                            }}
+                            className="w-full bg-bg border border-border rounded-lg px-2.5 py-1.5 text-xs text-text focus:outline-none focus:border-primary"
+                          >
+                            {prod?.variants?.map((v) => (
+                              <option key={v._id} value={v._id}>
+                                {v.flavour} ({v.size}) • SKU: {v.sku}
+                              </option>
+                            ))}
+                            <option value="__NEW_VARIANT__" className="text-primary font-bold">
+                              + New flavour / size...
                             </option>
-                          ))}
-                          <option value="__NEW_VARIANT__" className="text-primary font-bold">
-                            + New flavour / size...
-                          </option>
-                        </select>
+                          </select>
+                          {(() => {
+                            const selectedVar = prod?.variants?.find((v) => v._id === it.variantId);
+                            const remainingVars = (prod?.variants || []).filter(
+                              (v) => !items.some((row) => row.variantId === v._id)
+                            );
+                            return (
+                              <div className="mt-1.5 space-y-1">
+                                {selectedVar && (
+                                  <div className="text-[10px] text-muted font-mono">
+                                    MRP {formatINR(selectedVar.mrp)} • Sell {formatINR(selectedVar.sellingPrice)}
+                                  </div>
+                                )}
+                                {remainingVars.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="text-[10px] text-muted font-semibold">Quick add:</span>
+                                    {remainingVars.map((rv) => (
+                                      <button
+                                        key={rv._id}
+                                        type="button"
+                                        onClick={() => handleQuickAddVariants(prod, [rv])}
+                                        className="px-2 py-0.5 rounded-lg bg-primary/10 border border-primary/25 text-primary text-[10px] font-bold hover:bg-primary/20 transition-colors"
+                                      >
+                                        + {rv.size || rv.flavour}
+                                      </button>
+                                    ))}
+                                    {remainingVars.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickAddVariants(prod, remainingVars)}
+                                        className="px-2 py-0.5 rounded-lg bg-surface border border-border text-text text-[10px] font-bold hover:border-primary/40 transition-colors"
+                                      >
+                                        + All ({remainingVars.length})
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </>
                       )}
                     </div>
                   </div>
@@ -2825,6 +2907,8 @@ function NewPurchaseModal({
             initialData={newProductInitialData}
             categories={categories}
             brands={brands}
+            onBrandCreated={onBrandCreated}
+            onCategoryCreated={onCategoryCreated}
             onSave={handleNewProductSaved}
             onClose={() => setShowNewProductModal(false)}
             onSwitchToExisting={(existingProd) => {

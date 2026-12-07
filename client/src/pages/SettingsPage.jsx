@@ -12,12 +12,13 @@ import {
   Building2,
   Users,
   Tags,
+  Award,
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
 import { settingsApi, usersApi } from '../api/settings.js';
 import { authApi } from '../api/auth.js';
-import { categoriesApi } from '../api/products.js';
+import { categoriesApi, brandsApi } from '../api/products.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 
 function PasswordInput({ label, value, onChange, placeholder = '••••••••', required = true, minLength, id }) {
@@ -634,63 +635,72 @@ function StaffTab() {
   );
 }
 
-// ---- Categories Tab ----
-function CategoriesTab() {
-  const [categories, setCategories] = useState([]);
+// ---- Shared Master List Tab (Categories & Brands) ----
+function MasterListTab({ singular, placeholder, fetchList, createItem, deleteItem, responseKey }) {
+  const [items, setItems] = useState([]);
   const [newName, setNewName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const load = useCallback(() => {
-    categoriesApi.list().then((r) => setCategories(r.data.data.categories));
-  }, []);
+    fetchList().then((r) => setItems(r.data?.data?.[responseKey] || []));
+  }, [fetchList, responseKey]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  async function addCat(e) {
+  async function addItem(e) {
     e.preventDefault();
     if (!newName.trim()) return;
     setSaving(true);
+    setError('');
     try {
-      await categoriesApi.create({ name: newName.trim() });
+      await createItem({ name: newName.trim() });
       setNewName('');
       load();
+    } catch (err) {
+      setError(err.response?.data?.error?.message || `Failed to add ${singular.toLowerCase()}`);
     } finally {
       setSaving(false);
     }
   }
 
-  async function delCat(id) {
-    await categoriesApi.delete(id);
+  async function removeItem(id) {
+    await deleteItem(id);
     load();
   }
 
   return (
     <div className="space-y-4 max-w-md">
-      <form onSubmit={addCat} className="flex gap-2">
+      <form onSubmit={addItem} className="flex gap-2">
         <input
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          placeholder="New category name"
+          placeholder={placeholder}
           className="flex-1 min-w-0 bg-surface border border-border rounded-xl px-4 py-2.5 min-h-[44px] text-sm text-text placeholder:text-muted/50 focus:outline-none focus:border-primary"
         />
         <button
           type="submit"
           disabled={saving}
-          aria-label="Add category"
+          aria-label={`Add ${singular.toLowerCase()}`}
           className="bg-primary text-primary-ink font-bold px-4 py-2.5 min-h-[44px] rounded-xl text-sm hover:brightness-110 disabled:opacity-60 shrink-0"
         >
           <Plus className="w-4 h-4" />
         </button>
       </form>
+      {error && (
+        <div className="bg-danger/10 border border-danger/30 text-danger text-xs rounded-xl px-3 py-2">
+          {error}
+        </div>
+      )}
       <div className="space-y-2.5">
-        {categories.map((c) => (
-          <div key={c._id} className="bg-surface border border-border rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-text truncate">{c.name}</span>
+        {items.map((item) => (
+          <div key={item._id} className="bg-surface border border-border rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+            <span className="text-sm font-semibold text-text truncate">{item.name}</span>
             <button
-              onClick={() => delCat(c._id)}
-              aria-label={`Delete ${c.name}`}
+              onClick={() => removeItem(item._id)}
+              aria-label={`Delete ${item.name}`}
               className="p-1.5 text-muted hover:text-danger transition-colors shrink-0"
             >
               <Trash2 className="w-4 h-4" />
@@ -712,6 +722,7 @@ export function SettingsPage() {
       ? [
           { id: 'staff', label: 'Staff Management', icon: Users },
           { id: 'categories', label: 'Categories', icon: Tags },
+          { id: 'brands', label: 'Brands', icon: Award },
         ]
       : []),
   ];
@@ -721,7 +732,7 @@ export function SettingsPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-extrabold text-text tracking-tight">Settings</h1>
-        <p className="text-muted text-sm mt-0.5">Manage shop profile, login phone, password, staff, and categories</p>
+        <p className="text-muted text-sm mt-0.5">Manage shop profile, login phone, password, staff, categories, and brands</p>
       </div>
 
       {/* Responsive Horizontally Scrollable Tab Nav */}
@@ -744,7 +755,26 @@ export function SettingsPage() {
       {activeTab === 'shop' && <ShopProfileTab />}
       {activeTab === 'security' && <AccountSecurityTab />}
       {activeTab === 'staff' && isOwner && <StaffTab />}
-      {activeTab === 'categories' && isOwner && <CategoriesTab />}
+      {activeTab === 'categories' && isOwner && (
+        <MasterListTab
+          singular="Category"
+          placeholder="New category name"
+          fetchList={categoriesApi.list}
+          createItem={categoriesApi.create}
+          deleteItem={categoriesApi.delete}
+          responseKey="categories"
+        />
+      )}
+      {activeTab === 'brands' && isOwner && (
+        <MasterListTab
+          singular="Brand"
+          placeholder="New brand name"
+          fetchList={brandsApi.list}
+          createItem={brandsApi.create}
+          deleteItem={brandsApi.delete}
+          responseKey="brands"
+        />
+      )}
     </div>
   );
 }

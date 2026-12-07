@@ -19,4 +19,7 @@ export const categoriesApi = {
 
 export const brandsApi = {
   list: () => api.get('/products/brands'),
+  create: (data) => api.post('/products/brands', data),
+  update: (id, data) => api.put(`/products/brands/${id}`, data),
+  delete: (id) => api.delete(`/products/brands/${id}`),
 };
